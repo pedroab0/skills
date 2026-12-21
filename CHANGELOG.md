@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [1.6.2] - 2026-12-21
 
 ### Changed
 - **Installer Menu Simplification (`bin/cli.js`)**: Replaced the duplicated per-skill `if/else` chains with a single `skillsFor(value)` lookup, so a new single-skill menu entry no longer needs selection code.
