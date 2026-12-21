@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **Installer Menu Simplification (`bin/cli.js`)**: Replaced the duplicated per-skill `if/else` chains with a single `skillsFor(value)` lookup, so a new single-skill menu entry no longer needs selection code.
+- **Installer Agent Default (`bin/cli.js`)**: Moved "All detected agents" to the first option of the agent prompt, so pressing `[Enter]` now installs to every detected agent. Covered by a new CLI test.
+- **Installer Menu Label**: Renamed preset 2 to "Figma SDD suite (figma-extractor + figma-to-spec + figma-node-builder)" so the menu no longer appears to list `figma-extractor` twice.
+
+---
+
 ## [1.6.1] - 2026-11-21
 
 ### Changed

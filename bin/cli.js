@@ -689,8 +689,6 @@ async function main() {
   const figmaExtractor = availableSkills.find((s) => s.name === 'figma-extractor');
   const figmaToSpec = availableSkills.find((s) => s.name === 'figma-to-spec');
   const figmaNodeBuilder = availableSkills.find((s) => s.name === 'figma-node-builder');
-  const figmaToCode = availableSkills.find((s) => s.name === 'figma-to-code');
-  const generateMetaRepo = availableSkills.find((s) => s.name === 'generate-meta-repo');
 
   if (flagSkill) {
     const lower = flagSkill.toLowerCase();
@@ -715,8 +713,7 @@ async function main() {
         value: 'all',
       },
       {
-        label: 'figma-extractor, figma-to-spec and figma-node-builder',
-        hint: '- Spec-Driven Development (SDD) Suite',
+        label: 'Figma SDD suite (figma-extractor + figma-to-spec + figma-node-builder)',
         value: 'sdd',
       },
       {
@@ -745,40 +742,26 @@ async function main() {
         value: 'generate-meta-repo',
       },
     ];
+    // 'all' and 'sdd' are presets; any other value is a single skill name.
+    const skillsFor = (value) =>
+      value === 'all'
+        ? availableSkills
+        : value === 'sdd'
+          ? [figmaExtractor, figmaToSpec, figmaNodeBuilder].filter(Boolean)
+          : availableSkills.filter((s) => s.name === value);
 
     const chosenValue = await selectPrompt({
       title: 'Select skills to install:',
       items: skillOptions,
       defaultIndex: 0,
       onConfirm: (item) => {
-        let skillsForChoice = [];
-        if (item.value === 'all') skillsForChoice = availableSkills;
-        else if (item.value === 'sdd') skillsForChoice = [figmaExtractor, figmaToSpec, figmaNodeBuilder].filter(Boolean);
-        else if (item.value === 'figma-to-code') skillsForChoice = [figmaToCode].filter(Boolean);
-        else if (item.value === 'figma-extractor') skillsForChoice = [figmaExtractor].filter(Boolean);
-        else if (item.value === 'figma-to-spec') skillsForChoice = [figmaToSpec].filter(Boolean);
-        else if (item.value === 'figma-node-builder') skillsForChoice = [figmaNodeBuilder].filter(Boolean);
-        else if (item.value === 'generate-meta-repo') skillsForChoice = [generateMetaRepo].filter(Boolean);
+        const skillsForChoice = skillsFor(item.value);
 
         ui.confirmed(`Selected ${style.bold(skillsForChoice.length.toString())} skill(s): ${skillsForChoice.map((s) => style.cyan(s.name)).join(', ')}`);
       },
     });
 
-    if (chosenValue === 'all') {
-      selectedSkills = availableSkills;
-    } else if (chosenValue === 'sdd') {
-      selectedSkills = [figmaExtractor, figmaToSpec, figmaNodeBuilder].filter(Boolean);
-    } else if (chosenValue === 'figma-to-code') {
-      selectedSkills = [figmaToCode].filter(Boolean);
-    } else if (chosenValue === 'figma-extractor') {
-      selectedSkills = [figmaExtractor].filter(Boolean);
-    } else if (chosenValue === 'figma-to-spec') {
-      selectedSkills = [figmaToSpec].filter(Boolean);
-    } else if (chosenValue === 'figma-node-builder') {
-      selectedSkills = [figmaNodeBuilder].filter(Boolean);
-    } else if (chosenValue === 'generate-meta-repo') {
-      selectedSkills = [generateMetaRepo].filter(Boolean);
-    }
+    selectedSkills = skillsFor(chosenValue);
   }
 
   // 2. SELECT AGENT / DESTINATION
@@ -828,13 +811,13 @@ async function main() {
     }
   } else {
     const agentsList = [
+      { id: 'all', name: 'All detected agents' },
       { id: 'claude', ...agentConfigs.claude },
       { id: 'antigravity', ...agentConfigs.antigravity },
       { id: 'cursor', ...agentConfigs.cursor },
       { id: 'kiro', ...agentConfigs.kiro },
       { id: 'opencode', ...agentConfigs.opencode },
       { id: 'codex', ...agentConfigs.codex },
-      { id: 'all', name: 'All detected agents' },
     ];
 
     const agentOptions = agentsList.map((ag) => ({

@@ -8,7 +8,7 @@ For comprehensive architectural rules, standards, and security protocols, refer 
 ## Key Commands
 
 ```bash
-# Run full test suite (108 unit tests + skills linter)
+# Run full test suite (all unit tests + skills linter)
 npm test
 
 # Run only the Agent Skills best-practices linter & flag parity check

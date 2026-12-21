@@ -233,6 +233,26 @@ try {
   assert.ok(cancelOutput.includes('Installation cancelled'));
   console.log('  ✓ cli cancellation: exits cleanly when user inputs cancel command');
 
+  // 11b. CLI agent selection prompt defaults to "All detected agents" as option 1
+  const agentPromptOutput = execSync('node ./bin/cli.js --skill figma-to-code', {
+    cwd: path.resolve(__dirname, '..'),
+    input: '\nq\n',
+    encoding: 'utf8',
+  });
+  assert.ok(
+    agentPromptOutput.includes('1. All detected agents'),
+    'Expected "All detected agents" to be the first agent option',
+  );
+  assert.ok(
+    agentPromptOutput.includes('default: 1'),
+    'Expected agent prompt default choice to be 1',
+  );
+  assert.ok(
+    agentPromptOutput.includes('Target agent: All detected agents'),
+    'Expected [Enter] at agent prompt to select "All detected agents"',
+  );
+  console.log('  ✓ cli agent prompt: "All detected agents" is first and selected by default');
+
   // 12. checkFigmaToken: Windows PowerShell profile (UTF-16LE + UTF-8) & commented-out exclusion
   const mockHome = path.join(tmpDir, 'mock-win-home');
   const mockCwd = path.join(tmpDir, 'mock-win-cwd');
@@ -424,4 +444,4 @@ try {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
 
-console.log('\nResults: 19/19 CLI tests passed.\n');
+console.log('\nResults: 20/20 CLI tests passed.\n');

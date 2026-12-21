@@ -162,6 +162,7 @@ Before proposing or committing any changes:
    - `figma-to-code/scripts/test_fetch_figma.js` (direct extraction tests).
    - `figma-node-builder/scripts/test_inspect_spec.js` (spec inspector tests).
    - `figma-to-spec/scripts/test_analyze_spec.js` (spec analyzer & Markdown spec generator tests).
+   - `generate-meta-repo/scripts/test_copy_templates.js` (template copier tests).
    - `test/test_cli.js` (cross-agent installer, frontmatter parser, and Cursor rules tests).
    - `test/test_skills.js` (continuous best practices linter and 100% CLI flag parity check).
 2. **Validate npm package integrity**:

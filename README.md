@@ -107,7 +107,7 @@ The installer features an interactive terminal UI:
 ### Selection Options & Presets
 
 * `[Enter / 1]` **All skills**: Installs full suite (recommended)
-* `[2]` **SDD Suite**: `figma-extractor` + `figma-to-spec` + `figma-node-builder`
+* `[2]` **Figma SDD suite**: `figma-extractor` + `figma-to-spec` + `figma-node-builder`
 * `[3]` **`figma-to-code`**: Fast prototyping (URL ──► UI Code)
 * `[4]` **`figma-extractor`**: Figma scraper (AST, tokens & previews to `.specs/`)
 * `[5]` **`figma-to-spec`**: Generates Markdown UI handoff & implementation specs (`.specs/*-ui.spec.md`)
@@ -190,7 +190,7 @@ When adding new skills to this curation:
 2. **Agent instructions (`SKILL.md`)**: Follow the Anthropic Agent Skills standard with YAML frontmatter (`name`, `description` starting with a 3rd-person singular present verb) and body under 500 lines.
 3. **Documentation (`README.md`)**: Provide clear documentation and manual execution flags.
 4. **Zero external dependencies**: Helper scripts in `scripts/` must strictly use Node.js built-ins (`fs`, `path`, `https`, `crypto`).
-5. **Testing & Parity**: Run `npm test` and `npm run pack:check` to ensure 100% test pass rate and package size under 100 kB.
+5. **Testing & Parity**: Run `npm test` and `npm run pack:check` to ensure 100% test pass rate and package size under 150 kB.
 6. **Catalog update**: Register the new skill in `bin/cli.js` and this root `README.md`.
 
 ---
