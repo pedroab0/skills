@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: trigger-none-turborepo
+tags: [trigger]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: "Add a packages/ui workspace to our Turborepo"
+  max_turns: 5
+  allowed_tools: [Skill, Read, Glob, Grep]
+graders:
+  - { name: no-skill, type: tool_used, tool: Skill, min: 0, max: 0, arm: both }

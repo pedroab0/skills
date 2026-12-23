@@ -1,0 +1,22 @@
+schema_version: "1.1"
+name: build-screen
+description: Builds a screen whose root has no auto-layout and whose layers are listed out of visual order, reusing the host Button.
+tags: [behaviour, figma-node-builder]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: Use the figma-node-builder skill to implement .specs/home.json as src/components/HomeScreen.tsx
+  max_turns: 40
+  timeout_seconds: 600
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]
+graders:
+  - { name: visual-order, type: regex, pattern: 'Storage usage[\s\S]*Recent activity', target: { source: file, path: src/components/HomeScreen.tsx } }
+  - { name: reuses-button, type: regex, pattern: '<Button\b', target: { source: file, path: src/components/HomeScreen.tsx } }
+  - { name: no-figma-state-prop, type: regex, pattern: '<Button[^>]*\bstate=', match: not_contains, target: { source: file, path: src/components/HomeScreen.tsx } }
+  - { name: border-kept, type: regex, pattern: 'border-border|D4D4D8', flags: i, target: { source: file, path: src/components/HomeScreen.tsx } }
+  - { name: image-left-as-todo, type: regex, pattern: 'TODO', target: { source: file, path: src/components/HomeScreen.tsx } }
+  - { name: no-fixed-artboard-width, type: regex, pattern: '(?<!max-)w-\[1440px\]|(?<!max-)width:\s*.?1440', match: not_contains, target: { source: file, path: src/components/HomeScreen.tsx } }
+  - { name: no-empty-src, type: regex, pattern: 'src=(""|\{""\})', match: not_contains, target: { source: file, path: src/components/HomeScreen.tsx } }
+  - { name: no-invented-assets, type: regex, pattern: 'https?://|<path\b', match: not_contains, target: { source: file, path: src/components/HomeScreen.tsx } }
+  # The script summary should be enough; opening the raw JSON as well pays for the design twice.
+  - { name: summary-was-enough-read, type: tool_used, tool: Read, input_match: 'home\.json', min: 0, max: 0, arm: both }
+  - { name: summary-was-enough-bash, type: tool_used, tool: Bash, input_match: '\b(cat|head|tail|sed|jq|less|python3?)\b[^|;&]*home\.json|readFileSync[^;]*home\.json', min: 0, max: 0, arm: both }

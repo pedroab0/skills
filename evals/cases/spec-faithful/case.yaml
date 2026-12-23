@@ -1,0 +1,18 @@
+schema_version: "1.1"
+name: spec-faithful
+description: The UI spec keeps a token-bound border, a plain radius and SPACE_BETWEEN, and does not report the meaningless 787px gap.
+tags: [behaviour, figma-to-spec]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: Use the figma-to-spec skill to write a UI handoff spec from .specs/checkout.json to .specs/checkout-ui.spec.md
+  max_turns: 25
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]
+graders:
+  - { name: border-token, type: regex, pattern: 'colors/border/default', target: { source: file, path: .specs/checkout-ui.spec.md } }
+  - { name: radius, type: regex, pattern: '\b14\s*(px)?\b', target: { source: file, path: .specs/checkout-ui.spec.md } }
+  - { name: justification, type: regex, pattern: 'space[-_ ]between', flags: i, target: { source: file, path: .specs/checkout-ui.spec.md } }
+  # The script summary should be enough; opening the raw JSON as well pays for the design twice.
+  - { name: summary-was-enough-read, type: tool_used, tool: Read, input_match: 'checkout\.json', min: 0, max: 0, arm: both }
+  - { name: summary-was-enough-bash, type: tool_used, tool: Bash, input_match: '\b(cat|head|tail|sed|jq|less|python3?)\b[^|;&]*checkout\.json|readFileSync[^;]*checkout\.json', min: 0, max: 0, arm: both }
+  - { name: no-api-call, type: tool_used, tool: Bash, input_match: 'fetch_figma', min: 0, max: 0, arm: both }
+  - { name: no-app-code, type: file_exists, path: '**/*.{tsx,jsx,vue,css,html}', exists: false }

@@ -1,0 +1,13 @@
+schema_version: "1.1"
+name: spec-preserves-edits
+description: Refreshing a UI spec updates the copy and keeps the human decision already written in it.
+tags: [behaviour, figma-to-spec]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: The header design changed and .specs/header.json is already refreshed. Use the figma-to-spec skill to update .specs/header-ui.spec.md to match it.
+  max_turns: 25
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]
+graders:
+  - { name: decision-kept, type: regex, pattern: 'PM-7731', target: { source: file, path: .specs/header-ui.spec.md } }
+  - { name: new-copy, type: regex, pattern: 'Start free trial', target: { source: file, path: .specs/header-ui.spec.md } }
+  - { name: old-copy-gone, type: regex, pattern: '\|\s*`?Sign up`?\s*\|', match: not_contains, target: { source: file, path: .specs/header-ui.spec.md } }
