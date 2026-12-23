@@ -7,8 +7,9 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const MARK_START = "# >>> meta-repo CLI >>>";
-const MARK_END = "# <<< meta-repo CLI <<<";
+// The workspace path is optional: blocks written by older versions of this script lack it.
+const MARK_START = /^# >>> meta-repo CLI(: .*)? >>>\r?$/;
+const MARK_END = /^# <<< meta-repo CLI(: .*)? <<<\r?$/;
 const VALID_NAME = /^[a-z][a-z0-9_-]{1,30}$/;
 const RESERVED = new Set(["git", "make", "node", "npm", "pnpm", "docker", "code", "test", "cd", "ls", "rm", "sh", "bash", "zsh", "fish", "sudo"]);
 
@@ -34,20 +35,42 @@ const commandExists = (name) => spawnSync("sh", ["-c", `command -v ${name}`], { 
 function validate(name) {
   if (!VALID_NAME.test(name)) return "use lowercase letters, numbers, '-' or '_', starting with a letter (2–31 chars)";
   if (RESERVED.has(name) || commandExists(name)) return `'${name}' is already an existing system command`;
+  const owner = parts.find((p) => p.name === name && p.root && p.root !== ROOT && existsSync(p.root));
+  if (owner) return `'${name}' already runs the workspace at ${owner.root}`;
   return null;
 }
 
-function stripBlock(content) {
-  const start = content.indexOf(MARK_START);
-  const end = content.indexOf(MARK_END);
-  if (start === -1 || end === -1) return content;
-  return (content.slice(0, start) + content.slice(end + MARK_END.length)).replace(/\n{3,}/g, "\n\n");
+// Splits the rc file into the user's own lines and the CLI blocks of every workspace on this machine.
+function parseRc(content) {
+  const parts = [];
+  let block = null;
+  for (const line of content.split("\n")) {
+    if (MARK_START.test(line)) {
+      if (block) return null;
+      block = [line];
+    } else if (!block) {
+      parts.push({ lines: [line] });
+    } else {
+      block.push(line);
+      const end = MARK_END.exec(line);
+      if (!end) continue;
+      if (end[1] !== MARK_START.exec(block[0])[1]) return null; // the end of another workspace's block
+      const text = block.join("\n");
+      parts.push({
+        lines: block,
+        root: text.match(/ -C "(.+?)"/)?.[1],
+        name: text.match(/^(?:function )?([a-z][a-z0-9_-]*)(?:\(\) \{)?\r?$/m)?.[1],
+      });
+      block = null;
+    }
+  }
+  return block ? null : parts;
 }
 
 function buildBlock(kind, name) {
   const cmd = `make --no-print-directory -C "${ROOT}"`;
   const body = kind === "fish" ? `function ${name}\n    ${cmd} $argv\nend` : `${name}() {\n  ${cmd} "$@"\n}`;
-  return `${MARK_START}\n${body}\n${MARK_END}\n`;
+  return `# >>> meta-repo CLI: ${ROOT} >>>\n${body}\n# <<< meta-repo CLI: ${ROOT} <<<\n`;
 }
 
 async function askName(defaultName) {
@@ -75,10 +98,19 @@ if (!target) {
 
 mkdirSync(dirname(target.file), { recursive: true });
 const current = existsSync(target.file) ? readFileSync(target.file, "utf-8") : "";
-const cleaned = stripBlock(current);
+const parts = parseRc(current);
+if (!parts) {
+  console.error(`✗ ${target.file} has an incomplete "meta-repo CLI" block (a start marker without its own end marker). Nothing was changed; fix or delete that block, then try again.`);
+  process.exit(1);
+}
+const without = (isRemoved) => parts.filter((p) => !isRemoved(p)).flatMap((p) => p.lines).join("\n");
 
 if (uninstall) {
-  writeFileSync(target.file, cleaned);
+  if (!parts.some((p) => p.root === ROOT)) {
+    console.log(`No CLI for this workspace in ${target.file}. Nothing was changed.`);
+    process.exit(0);
+  }
+  writeFileSync(target.file, without((p) => p.root === ROOT));
   console.log(`✓ CLI removed from ${target.file}. Open a new terminal to apply.`);
   process.exit(0);
 }
@@ -94,7 +126,8 @@ if (error) {
   process.exit(1);
 }
 
-const prefix = cleaned.trimEnd();
+// A block with this name left behind by a moved or deleted workspace is replaced too.
+const prefix = without((p) => p.root === ROOT || (p.root && p.name === name)).trimEnd();
 const block = buildBlock(target.kind, name);
 writeFileSync(target.file, prefix ? `${prefix}\n\n${block}` : block);
 console.log(`\n  ✓ Command '${name}' configured in ${target.file}`);

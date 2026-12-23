@@ -5,6 +5,11 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+// Manifest values become git arguments and folders on disk, so an invalid manifest stops here.
+const check = spawnSync(process.execPath, [join(ROOT, "scripts", "check-manifest.mjs")], { stdio: ["ignore", "ignore", "inherit"] });
+if (check.status !== 0) process.exit(1);
+
 const { repos } = JSON.parse(readFileSync(join(ROOT, "repos.json"), "utf-8"));
 
 const args = process.argv.slice(2);
@@ -38,6 +43,29 @@ function git(gitArgs, cwd) {
   return spawnSync("git", gitArgs, { cwd, stdio: "inherit" }).status === 0;
 }
 
+// Without --no-overwrite-ignore git silently replaces ignored files (a local .env) that the ref tracks;
+// without the final "--" it takes a missing ref for a folder of the same name.
+const gitCheckout = (ref, target) => git(["checkout", "--quiet", "--no-overwrite-ignore", ref, "--"], target);
+
+// Moves an existing clone to its pinned ref. Never discards work: it reports the repo as failed instead.
+function checkoutRef(ref, target) {
+  const read = (...gitArgs) => {
+    const res = spawnSync("git", gitArgs, { cwd: target, encoding: "utf-8" });
+    return res.status === 0 ? res.stdout.trim() : null;
+  };
+  const wanted = read("rev-parse", "--verify", "--quiet", `${ref}^{commit}`);
+  if (wanted && wanted === read("rev-parse", "HEAD")) return true;
+  if (read("status", "--porcelain", "--untracked-files=no") !== "") {
+    console.error(`    ✗ not moved to pinned ref '${ref}': there are uncommitted changes`);
+    return false;
+  }
+  if (read("rev-list", "--max-count=1", "HEAD", "--not", "--branches", "--tags", "--remotes") !== "") {
+    console.error(`    ✗ not moved to pinned ref '${ref}': HEAD has commits that are on no branch`);
+    return false;
+  }
+  return gitCheckout(ref, target);
+}
+
 const summary = { cloned: [], updated: [], skipped: [], failed: [] };
 
 for (const repo of repos.filter(isSelected)) {
@@ -52,7 +80,8 @@ for (const repo of repos.filter(isSelected)) {
 
   if (existsSync(join(target, ".git"))) {
     console.log(`[UPDATE] ${repo.name}`);
-    const ok = git(["fetch", "--all", "--prune"], target);
+    let ok = git(["fetch", "--all", "--prune"], target);
+    if (ok && repo.ref) ok = checkoutRef(repo.ref, target);
     (ok ? summary.updated : summary.failed).push(repo.name);
     continue;
   }
@@ -61,7 +90,7 @@ for (const repo of repos.filter(isSelected)) {
   if (!opts.dryRun) mkdirSync(dirname(target), { recursive: true });
   const branchArgs = repo.branch ? ["--branch", repo.branch] : [];
   let ok = git(["clone", ...branchArgs, remote, target]);
-  if (ok && repo.ref) ok = git(["checkout", "--quiet", repo.ref], target); // optional ref pinning
+  if (ok && repo.ref) ok = gitCheckout(repo.ref, target); // optional ref pinning
   (ok ? summary.cloned : summary.failed).push(repo.name);
 }
 

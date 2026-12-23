@@ -2,7 +2,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { execSync } = require('child_process');
+const { execSync, spawnSync } = require('child_process');
 const {
   decodeTextBuffer,
   resolveSpecPath,
@@ -40,7 +40,7 @@ assert.strictEqual(parsedFlags.includeTree, false);
 
 const parsedAutoOut = parseCliArgs(['card', '--markdown', '--output']);
 assert.strictEqual(parsedAutoOut.outputPath, 'AUTO');
-assert.strictEqual(getDefaultOutputPath('/tmp/.specs/checkout.json'), '/tmp/.specs/checkout-ui.spec.md');
+assert.strictEqual(getDefaultOutputPath('/tmp/.specs/checkout.json'), path.join('/tmp/.specs', 'checkout-ui.spec.md'));
 assert.strictEqual(getDefaultOutputPath(''), path.join(path.resolve('.specs'), 'ui.spec.md'));
 assert.throws(() => parseCliArgs(['card', '--max-depth', '0']), /Invalid --max-depth/);
 assert.throws(() => parseCliArgs(['card', '--max-depth', 'abc']), /Invalid --max-depth/);
@@ -198,6 +198,19 @@ try {
   const writtenMd = fs.readFileSync(defaultOutMdPath, 'utf8');
   assert.ok(writtenMd.includes('checkout.png'));
   assert.ok(writtenMd.includes('Order Confirmation'));
+
+  // --output never destroys the user's edits or the input spec
+  const runAnalyzer = (cliArgs) => spawnSync(process.execPath, [scriptPath, ...cliArgs], { cwd: tmpDir, encoding: 'utf8' });
+  fs.appendFileSync(defaultOutMdPath, 'USER EDIT');
+  const refused = runAnalyzer(['checkout', '-m', '-o']);
+  assert.strictEqual(refused.status, 1);
+  assert.ok(refused.stderr.includes('--force'));
+  assert.ok(fs.readFileSync(defaultOutMdPath, 'utf8').endsWith('USER EDIT'), 'manual edits must survive');
+  const specBefore = fs.readFileSync(specPath, 'utf8');
+  assert.strictEqual(runAnalyzer(['checkout', '-m', '--force', '-o', path.join('.specs', 'checkout.json')]).status, 1);
+  assert.strictEqual(fs.readFileSync(specPath, 'utf8'), specBefore, 'the input spec must never be overwritten');
+  assert.strictEqual(runAnalyzer(['checkout', '-m', '--force', '-o']).status, 0);
+  assert.ok(!fs.readFileSync(defaultOutMdPath, 'utf8').includes('USER EDIT'));
 
   // CLI --json
   const jsonOut = execSync(`node "${scriptPath}" checkout --json`, {

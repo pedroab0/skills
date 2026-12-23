@@ -37,7 +37,7 @@ Meta-Repo Progress:
 1. **Detect mode**:
    - **Greenfield** (no `repos.json`): execute Phases 2–6. Read [blueprint.md](blueprint.md) for Phases 2–4 and [entry-files.md](entry-files.md) for Phase 5.
    - **Evolution** (`repos.json` exists): read the workspace's existing files (`repos.json`, `.gitignore`, `Makefile`, `docker-compose.dev.yml`, `*.code-workspace`, `AGENTS.md`, `CLAUDE.md`, `README.md`) and apply **surgical updates** without overwriting custom rules, unrelated targets, or existing `scripts/*.mjs`.
-2. **Inspect local clones**: for repos already on disk, inspect `git -C <path> remote get-url origin`, default branch, lockfiles, scripts, `Dockerfile`, and `.env.example` to auto-detect `remote`, `stack`, `port`, `dev`, and `checks`.
+2. **Inspect local clones**: for repos already on disk, inspect `git -C <path> remote get-url origin`, default branch, lockfiles, scripts, `Dockerfile`, and `.env.example` to auto-detect `remote`, `stack`, `port`, `dev`, and `checks`. Drop credentials from remotes.
 3. **Evaluate fit (only if asked or pure JS/TS monorepo)**: check [reference.md](reference.md); otherwise proceed.
 4. **Map topology**: assign `name` (`^[a-z][a-z0-9-]*$`), `path`, `remote` (or `null` if local-only), `stack`, `category` (`frontend`, `backend`, `library`, `iac`, `legacy`), optional `product`, `port`/`run` (`"docker"`/`"host"`)/`dev`, `branch`/`ref`, and `checks`. For **Companion IaC** (`*-iac`/`*-deploy`), never nest Git repos — pair siblings inside a neutral parent folder (see [blueprint.md](blueprint.md)).
 5. **Determine workspace slug & CLI alias**: infer or ask (e.g., `acme-workspace` / `acme`).
