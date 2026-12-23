@@ -7,7 +7,7 @@ description: 'Builds production-ready UI components from previously extracted Fi
 
 Builds UI code from an extracted **spec** (`.specs/<name>.json`, the pruned Figma node tree with resolved tokens and component props) and its optional preview image (`.specs/<name>.png`). Works entirely offline: no Figma API calls or tokens.
 
-Requires Node.js >= 16.7 for the inspector script (zero dependencies, no `npm install`).
+Requires Node.js >= 22 for the inspector script (zero dependencies, no `npm install`).
 
 ## Workflow
 

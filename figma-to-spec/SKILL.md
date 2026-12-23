@@ -7,7 +7,7 @@ description: 'Generates structured Markdown UI handoff and implementation specif
 
 Turns a Figma URL or an extracted **AST spec** (`.specs/<name>.json`) into a structured, human- and agent-readable **UI spec** (default `.specs/<name>-ui.spec.md`, or `.specs/ui.spec.md` when unnamed) for technical handoff and functional review.
 
-Requires Node.js >= 16.7. Scripts have zero external dependencies (no `npm install`).
+Requires Node.js >= 22. Scripts have zero external dependencies (no `npm install`).
 
 ## Boundaries
 

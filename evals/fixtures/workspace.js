@@ -270,7 +270,7 @@ check-manifest:
 };
 
 const name = process.argv[2];
-if (!Object.prototype.hasOwnProperty.call(CASES, name)) {
+if (!Object.hasOwn(CASES, name)) {
   console.error(`Usage: node workspace.js <${Object.keys(CASES).join('|')}>`);
   process.exit(1);
 }

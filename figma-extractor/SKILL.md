@@ -7,7 +7,7 @@ description: 'Extracts Figma frames and components into compact JSON spec files 
 
 Writes Figma designs to `.specs/<name>.json` (and optionally `.specs/<name>.png`) so a later implementation step can build from a fixed specification. A **spec** is the pruned Figma node tree with resolved tokens and component props.
 
-Requires Node.js >= 16.7. The scripts have zero dependencies (no `npm install`).
+Requires Node.js >= 22. The scripts have zero dependencies (no `npm install`).
 
 ## Boundaries
 

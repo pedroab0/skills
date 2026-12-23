@@ -293,11 +293,11 @@ try {
   assert.strictEqual(bootstrap().status, 1, 'a folder name is not a ref');
   console.log('  ✓ bootstrap.mjs: moves existing clones to the pinned ref without discarding work');
 
-  // 9. install-cli.mjs (its own minimum is Node 18): workspaces share one rc file without touching each other or the user's lines
+  // 9. install-cli.mjs: workspaces share one rc file without touching each other or the user's lines
   if (process.platform === 'win32') {
     console.log('  - install-cli.mjs & Makefile: skipped on Windows (they need a POSIX shell)');
   } else {
-    if (Number(process.versions.node.split('.')[0]) >= 18) testInstallCli();
+    testInstallCli();
     testMakefile();
   }
 

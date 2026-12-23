@@ -26,7 +26,7 @@ acme-workspace/
 ├── .specify/                   # (Optional) Specification templates (e.g., Speckit)
 ├── docs/                       # Macro architecture docs, ADRs, and operational runbooks
 ├── specs/                      # Cross-repo feature technical specifications (versioned)
-├── scripts/                    # Zero-dep Node.js >= 18 scripts (copied from templates/scripts/)
+├── scripts/                    # Zero-dep Node.js >= 22 scripts (copied from templates/scripts/)
 │   ├── bootstrap.mjs           # Cloning/updating with filters and dry-run
 │   ├── run.mjs                 # Manifest-driven service runner (docker + host)
 │   ├── install-cli.mjs         # Interactive global CLI installer (zsh/bash/fish)
@@ -175,7 +175,7 @@ When application or service repositories have dedicated sibling repositories for
 
 ## 5. Bundled Zero-Dependency Scripts & CI Templates
 
-All four Node.js (`>= 18`) scripts and the GitHub Actions workflow are shipped ready to copy inside `<skill-dir>/templates/`. They are **100% organization-agnostic** (reading `repos.json`, `.gitignore`, and the workspace folder name dynamically) and require **zero manual edits**.
+All four Node.js (`>= 22`) scripts and the GitHub Actions workflow are shipped ready to copy inside `<skill-dir>/templates/`. They are **100% organization-agnostic** (reading `repos.json`, `.gitignore`, and the workspace folder name dynamically) and require **zero manual edits**.
 
 Copy them cross-platform in one command (never transcribe from memory):
 
@@ -195,7 +195,7 @@ node "<skill-dir>/scripts/copy_templates.js" "<workspace>"
 | `templates/scripts/run.mjs` | `scripts/run.mjs` | Lists runnable services (`run` field) when called with no args; starts `"docker"` services via `docker compose up -d --wait` (honors `BUILD=1`) and `"host"` services via `repo.dev` (`pnpm dev` fallback); cleans up on `SIGINT`/`SIGTERM`. |
 | `templates/scripts/install-cli.mjs` | `scripts/install-cli.mjs` | Interactive global CLI installer (`zsh`, `bash`, `fish`). Registers `<alias> <command>` running `make --no-print-directory -C "<root>"` from any subdirectory without modifying system `make`. Supports `--name=<alias>` and `--uninstall`, and leaves the CLIs of other workspaces alone. Records the workspace's absolute path (re-run `make setup-cli` if moved). |
 | `templates/scripts/check-manifest.mjs` | `scripts/check-manifest.mjs` | Validates required fields (`name`, `path`, `category`), lowercase hyphenated `name`, clean relative forward-slash `path` (no spaces or shell characters), `remote` without a user or token (HTTPS), valid `run` + `port` pairing, duplicate `name`/`path`/`port`, nested-repo path prevention, `companion`/`companionOf` references, and top-level `.gitignore` coverage (`/<top>/`). |
-| `templates/meta-repo.yml` | `.github/workflows/meta-repo.yml` | Runs `node scripts/check-manifest.mjs` and `node scripts/bootstrap.mjs --all --dry-run` on `push` and `pull_request` (Node 20). |
+| `templates/meta-repo.yml` | `.github/workflows/meta-repo.yml` | Runs `node scripts/check-manifest.mjs` and `node scripts/bootstrap.mjs --all --dry-run` on `push` and `pull_request` (Node 24). |
 
 ---
 

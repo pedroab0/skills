@@ -7,7 +7,7 @@ description: 'Converts a Figma frame or component directly into production-ready
 
 Fetches a compact, design-token-aware node tree for a Figma frame and immediately builds the component in the host project, reusing its existing components and styles.
 
-Requires Node.js >= 16.7. The scripts have zero dependencies (no `npm install`).
+Requires Node.js >= 22. The scripts have zero dependencies (no `npm install`).
 
 ## Boundaries
 
