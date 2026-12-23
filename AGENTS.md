@@ -54,7 +54,7 @@ This repository is an open-source suite of modular, cross-agent **Agent Skills**
 ### C. Zero External Dependencies in Scripts
 - All scripts in `scripts/` (`fetch_figma.js`, `inspect_spec.js`) must maintain **zero external npm dependencies** (no dependencies in `node_modules`).
 - Use Node.js built-in modules exclusively: `fs`, `path`, `https`, `http`, `os`, `url`, `crypto`.
-- Maintain compatibility with Node.js `>= 16.7.0` (support for `fs.cpSync`, `fs.rmSync`).
+- Support Node.js 22, 24 and 26. CI runs all three on Linux, macOS and Windows.
 
 ---
 

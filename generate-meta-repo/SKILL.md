@@ -5,7 +5,7 @@ description: 'Generates, updates, and maintains a Manifest-based Multi-root Work
 
 # Generate Meta-Repo (Manifest-Based Multi-Root Workspace)
 
-Scaffolds a production-ready **Meta-Repo** from scratch or **evolves an existing Meta-Repo** without `git submodule` fragility. Requires Node.js >= 18 for the generated `.mjs` scripts (zero external dependencies).
+Scaffolds a production-ready **Meta-Repo** from scratch or **evolves an existing Meta-Repo** without `git submodule` fragility. Requires Node.js >= 22 for the generated `.mjs` scripts (zero external dependencies).
 
 ## Progressive Disclosure — Reference Map
 
