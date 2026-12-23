@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **Installer (`bin/cli.js`)**: Unknown flags, missing values, unknown skill names and unknown answers to a prompt now stop with exit code 1 and install nothing. `--flag=value` and presets inside lists (`--skill sdd,generate-meta-repo`) now work.
+- **Spec analyzer (`figma-to-spec`)**: `--output` no longer replaces an existing file unless `--force` is passed, and never replaces its own input.
+- **Meta-repo templates (`generate-meta-repo`)**: `bootstrap.mjs` validates the manifest first, and moves existing clones to their pinned `ref`. `check-manifest.mjs` rejects a user or token in HTTPS remotes, and paths or refs that git or the shell could read as something else. Batch Makefile targets now fail when a repository fails. Existing workspaces keep their old copies: re-run `copy_templates.js --force` (it overwrites customized scripts) and update the `Makefile` to get these fixes.
+
+### Fixed
+- **Installer**: Installing onto a clone of this repository deleted the skill source. It is now refused, copies are staged before they replace anything, and a failed install exits 1.
+- **Figma fetcher (all three copies)**: A connection cut mid-response exited 0 with no output. A rate limit on the variables request, or a failed image download, no longer discards the node tree or an existing preview. `--force -i` refreshes the preview in every skill, and `--force` no longer overwrites files that are not specs.
+- **Workspace CLI installer (`install-cli.mjs`)**: Workspaces no longer remove each other's command from the shell configuration file.
+
+### Security
+- **Figma fetcher**: The Figma token is no longer sent to another host on a redirect, and redirects from HTTPS to HTTP are refused.
+- **npm package**: `pack:check` runs before every publish and fails when an untracked file, such as a local `.env`, would be published.
+
+---
+
 ## [1.6.2] - 2026-12-21
 
 ### Changed

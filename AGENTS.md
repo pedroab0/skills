@@ -16,7 +16,7 @@ This repository is an open-source suite of modular, cross-agent **Agent Skills**
   - **`figma-to-code`**: Direct one-shot converter. Single-turn conversion from Figma links into production UI components for rapid prototyping.
 - **Ecosystem Infrastructure & Tooling**:
   - **`bin/cli.js`**: Interactive CLI installer (`npx @pedroab0/skills`) compatible with all major AI agents.
-  - **`evals/`**: Data-driven benchmark evaluation rubrics across model tiers (Haiku, Sonnet, Opus).
+  - **`evals/`**: Agent evals run with `claude plugin eval`: triggers, behaviour and token cost (`npm run evals`, see `evals/README.md`).
   - **`test/`**: Zero-dependency test harnesses and continuous documentation parity linter (`test_skills.js`).
 
 ---
@@ -163,13 +163,16 @@ Before proposing or committing any changes:
    - `figma-node-builder/scripts/test_inspect_spec.js` (spec inspector tests).
    - `figma-to-spec/scripts/test_analyze_spec.js` (spec analyzer & Markdown spec generator tests).
    - `generate-meta-repo/scripts/test_copy_templates.js` (template copier tests).
+   - `test/test_fetch_network.js` (all three `fetch_figma.js` copies against cut connections, 429s and redirects).
    - `test/test_cli.js` (cross-agent installer, frontmatter parser, and Cursor rules tests).
    - `test/test_skills.js` (continuous best practices linter and 100% CLI flag parity check).
+   - `test/test_token_budget.js` (ceilings for descriptions, `SKILL.md`, always-read references and script output).
+   - `test/test_eval_report.js` (before/after eval report).
 2. **Validate npm package integrity**:
    ```bash
    npm run pack:check
    ```
-   Ensure no files from `demo/`, `test/`, `evals/`, or `test_*.js` are included, and total size is < 150 kB.
+   It fails when an untracked file would be published or the package is over 150 kB, and also runs before `npm publish`.
 
 ---
 
