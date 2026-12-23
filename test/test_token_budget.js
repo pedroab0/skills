@@ -23,7 +23,8 @@ const BUDGET = {
 const OUTPUT_BUDGET = { spec: 590, 'analyze_spec --markdown': 685, 'inspect_spec --markdown': 160 };
 
 const ROOT = path.resolve(__dirname, '..');
-const tokens = (text) => Math.ceil(text.length / 4);
+// git checks files out with CRLF on Windows; the extra character is not part of the budget.
+const tokens = (text) => Math.ceil(text.replace(/\r\n/g, '\n').length / 4);
 
 console.log('--- Running Token Budget Tests ---');
 const over = [];
