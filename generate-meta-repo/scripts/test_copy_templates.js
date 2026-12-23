@@ -2,7 +2,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const { copyTemplates, parseArgs, TEMPLATE_ENTRIES } = require('./copy_templates.js');
 
 console.log('--- Running Generate Meta-Repo Templates & Copier Unit Tests ---');
@@ -193,7 +193,221 @@ try {
   assert.ok(unknownErr.includes('Unknown service(s): nonexistent-svc'));
   console.log('  ✓ run.mjs: lists runnable services dynamically and rejects unknown service names');
 
-  console.log('\nResults: 6/6 generate-meta-repo tests passed.\n');
+  // 7. check-manifest.mjs + bootstrap.mjs: values that would reach git, the shell or CI logs
+  const script = (dir, name, args = [], env = {}) =>
+    spawnSync(process.execPath, [path.join(dir, 'scripts', name), ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
+  const writeManifest = (dir, repos) => fs.writeFileSync(path.join(dir, 'repos.json'), JSON.stringify({ version: 1, repos }));
+  const newWorkspace = (name) => {
+    const dir = path.join(tmpBase, name);
+    copyTemplates(dir, { noCi: true });
+    fs.writeFileSync(path.join(dir, '.gitignore'), '/apps/\n');
+    return fs.realpathSync(dir);
+  };
+  const unsafeDir = newWorkspace('ws-unsafe');
+  for (const unsafe of [
+    { path: 'apps/$(touch PWNED)' },
+    { path: 'apps/with space' },
+    { path: 'apps/../../escaped' },
+    { path: 'apps/./api' },
+    { path: '-apps/api' },
+    { remote: '--upload-pack=touch OPTPWN;false' },
+    { remote: 'https://user:ghp_SECRET@github.com/acme/api.git' },
+    { remote: 'https://ghp_SECRET@github.com/acme/api.git' },
+    { remote: 'ssh://user:ghp_SECRET@example.com/acme/api.git' },
+    { branch: '--orphan=zz' },
+    { ref: '--orphan=zz' },
+  ]) {
+    writeManifest(unsafeDir, [{ name: 'api', path: 'apps/api', category: 'backend', remote: null, ...unsafe }]);
+    for (const [name, args] of [['check-manifest.mjs', []], ['bootstrap.mjs', ['--dry-run']]]) {
+      const res = script(unsafeDir, name, args);
+      assert.strictEqual(res.status, 1, `${name} must reject ${JSON.stringify(unsafe)}`);
+      assert.ok(res.stderr.includes('Invalid manifest'), res.stderr);
+      assert.ok(!(res.stdout + res.stderr).includes('ghp_SECRET'), 'a secret must never be printed');
+    }
+  }
+  for (const remote of ['git@github.com:acme/api.git', 'ssh://git@github.com:22/acme/api.git', 'https://github.com/acme/api.git']) {
+    writeManifest(unsafeDir, [{ name: 'api', path: 'apps/serviço.v2/api', category: 'backend', remote }]);
+    assert.strictEqual(script(unsafeDir, 'check-manifest.mjs').status, 0, `${remote} must be accepted`);
+  }
+  writeManifest(unsafeDir, [{ name: 'api', path: 'apps/@acme/.api', category: 'backend' }]);
+  assert.strictEqual(script(unsafeDir, 'check-manifest.mjs').status, 0);
+  console.log('  ✓ check-manifest.mjs & bootstrap.mjs: reject credentials, options and unsafe paths before running git');
+
+  // 8. bootstrap.mjs: a pinned ref is applied to existing clones, and never at the cost of local work
+  const gitEnv = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: path.join(tmpBase, 'gitconfig'),
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+  fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, '[user]\n  name = Test\n  email = test@example.com\n[init]\n  defaultBranch = main\n');
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: gitEnv, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const origin = path.join(tmpBase, 'origin');
+  fs.mkdirSync(origin);
+  git(origin, 'init', '--quiet');
+  const commit = (cwd, content) => {
+    fs.writeFileSync(path.join(cwd, 'file.txt'), content);
+    git(cwd, 'add', '.');
+    git(cwd, 'commit', '--quiet', '-m', content);
+    return git(cwd, 'rev-parse', 'HEAD');
+  };
+  const v1 = commit(origin, 'one');
+  git(origin, 'tag', 'v1');
+  fs.writeFileSync(path.join(origin, '.gitignore'), 'local.env\n');
+  const v2 = commit(origin, 'two');
+  git(origin, 'checkout', '--quiet', '-b', 'tracks-env', 'v1');
+  fs.writeFileSync(path.join(origin, 'local.env'), 'from the repository');
+  fs.mkdirSync(path.join(origin, 'release'));
+  fs.writeFileSync(path.join(origin, 'release', 'notes.txt'), 'notes');
+  commit(origin, 'env');
+  git(origin, 'tag', 'v0-env');
+  git(origin, 'checkout', '--quiet', 'main');
+
+  const pinDir = newWorkspace('ws-pin');
+  const clone = path.join(pinDir, 'apps', 'api');
+  const pin = (ref) => writeManifest(pinDir, [{ name: 'api', path: 'apps/api', category: 'backend', remote: origin, ref }]);
+  const bootstrap = () => script(pinDir, 'bootstrap.mjs', [], gitEnv);
+  pin('nope');
+  assert.strictEqual(bootstrap().status, 1);
+  assert.strictEqual(bootstrap().status, 1, 'a failed pin must fail again on the next run');
+  pin('v1');
+  assert.strictEqual(bootstrap().status, 0);
+  assert.strictEqual(git(clone, 'rev-parse', 'HEAD'), v1, 'an existing clone must move to the pinned ref');
+  assert.strictEqual(bootstrap().status, 0);
+  pin(v2);
+  fs.writeFileSync(path.join(clone, 'file.txt'), 'uncommitted');
+  assert.strictEqual(bootstrap().status, 1);
+  assert.strictEqual(fs.readFileSync(path.join(clone, 'file.txt'), 'utf8'), 'uncommitted');
+  const unreferenced = commit(clone, 'committed on a detached HEAD');
+  assert.strictEqual(bootstrap().status, 1);
+  assert.strictEqual(git(clone, 'rev-parse', 'HEAD'), unreferenced, 'commits on no branch must not be left behind');
+  git(clone, 'branch', 'keep');
+  assert.strictEqual(bootstrap().status, 0);
+  assert.strictEqual(git(clone, 'rev-parse', 'HEAD'), v2);
+  fs.writeFileSync(path.join(clone, 'local.env'), 'my secrets');
+  pin('v0-env');
+  assert.strictEqual(bootstrap().status, 1);
+  assert.strictEqual(fs.readFileSync(path.join(clone, 'local.env'), 'utf8'), 'my secrets', 'ignored files must survive');
+  fs.unlinkSync(path.join(clone, 'local.env'));
+  assert.strictEqual(bootstrap().status, 0);
+  pin('release');
+  assert.strictEqual(bootstrap().status, 1, 'a folder name is not a ref');
+  console.log('  ✓ bootstrap.mjs: moves existing clones to the pinned ref without discarding work');
+
+  // 9. install-cli.mjs (its own minimum is Node 18): workspaces share one rc file without touching each other or the user's lines
+  if (process.platform === 'win32') {
+    console.log('  - install-cli.mjs & Makefile: skipped on Windows (they need a POSIX shell)');
+  } else {
+    if (Number(process.versions.node.split('.')[0]) >= 18) testInstallCli();
+    testMakefile();
+  }
+
+  function testInstallCli() {
+    const home = path.join(tmpBase, 'home');
+    fs.mkdirSync(home);
+    const rc = path.join(home, '.zshrc');
+    const cliEnv = { HOME: home, ZDOTDIR: home, SHELL: '/bin/zsh' };
+    const [wsA, wsB] = [newWorkspace('ws-cli-a'), newWorkspace('ws-cli-b')];
+    const userLines = 'export ONE=1\n\n\n\ncat <<EOF\na\n\n\n\nb\nEOF\n';
+    const legacyB = `# >>> meta-repo CLI >>>\nbeta() {\n  make --no-print-directory -C "${wsB}" "$@"\n}\n# <<< meta-repo CLI <<<\n`;
+    fs.writeFileSync(rc, `${userLines}${legacyB}export TWO=2\n`);
+
+    assert.strictEqual(script(wsA, 'install-cli.mjs', ['--name=acmecli'], cliEnv).status, 0);
+    assert.ok(fs.readFileSync(rc, 'utf8').startsWith(`${userLines}${legacyB}export TWO=2\n`), 'installing A must keep B and the user lines as they were');
+    assert.strictEqual(script(wsA, 'install-cli.mjs', ['--name=beta'], cliEnv).status, 1, "another workspace's name must be refused");
+
+    assert.strictEqual(script(wsB, 'install-cli.mjs', ['--name=betacli'], cliEnv).status, 0);
+    let rcText = fs.readFileSync(rc, 'utf8');
+    assert.ok(!rcText.includes('beta() {'), 'the old-format block of this workspace is replaced');
+    assert.ok(rcText.includes('acmecli() {') && rcText.includes('betacli() {'));
+    assert.strictEqual(script(wsA, 'install-cli.mjs', ['--uninstall'], cliEnv).status, 0);
+    rcText = fs.readFileSync(rc, 'utf8');
+    assert.ok(!rcText.includes('acmecli') && rcText.includes('betacli() {'), "uninstalling A must keep B's CLI");
+    assert.ok(rcText.startsWith(`${userLines}export TWO=2\n`));
+
+    // A moved workspace takes its name back
+    const wsMoved = path.join(tmpBase, 'ws-cli-moved');
+    fs.renameSync(wsB, wsMoved);
+    assert.strictEqual(script(wsMoved, 'install-cli.mjs', ['--name=betacli'], cliEnv).status, 0);
+    assert.strictEqual(fs.readFileSync(rc, 'utf8').split('betacli() {').length, 2);
+
+    // An end marker of another workspace does not close a block
+    const crossed = '# >>> meta-repo CLI: /a >>>\na() {\n}\nexport KEEP=1\n# <<< meta-repo CLI: /b <<<\n';
+    fs.writeFileSync(rc, crossed);
+    assert.strictEqual(script(wsA, 'install-cli.mjs', ['--name=acmecli'], cliEnv).status, 1);
+    assert.strictEqual(fs.readFileSync(rc, 'utf8'), crossed);
+
+    // An incomplete block stops everything
+    const broken = `# <<< meta-repo CLI <<<\n# >>> meta-repo CLI >>>\nx() {\n}\nexport KEEP=1\n`;
+    fs.writeFileSync(rc, broken);
+    assert.strictEqual(script(wsA, 'install-cli.mjs', ['--name=acmecli'], cliEnv).status, 1);
+    assert.strictEqual(script(wsA, 'install-cli.mjs', ['--uninstall'], cliEnv).status, 1);
+    assert.strictEqual(fs.readFileSync(rc, 'utf8'), broken);
+    console.log('  ✓ install-cli.mjs: keeps other workspaces and user lines, and stops at an incomplete block');
+  }
+
+  function testMakefile() {
+    // 10. blueprint Makefile: batch targets fail when a repository fails
+    const blueprint = fs.readFileSync(path.join(__dirname, '..', 'blueprint.md'), 'utf8');
+    const makeDir = newWorkspace('ws-make');
+    fs.writeFileSync(path.join(makeDir, 'Makefile'), blueprint.match(/```makefile\n([\s\S]*?)```/)[1]);
+    writeManifest(makeDir, [
+      { name: 'good', path: 'apps/good', category: 'backend', remote: origin },
+      { name: 'pinned', path: 'apps/pinned', category: 'library', remote: origin, ref: 'v1' },
+      { name: 'local', path: 'apps/local', category: 'iac', remote: null },
+      { name: 'absent', path: 'apps/absent', category: 'backend', remote: null },
+    ]);
+    assert.strictEqual(script(makeDir, 'bootstrap.mjs', [], gitEnv).status, 0);
+    const [good, local] = ['good', 'local'].map((name) => path.join(makeDir, 'apps', name));
+    fs.mkdirSync(local);
+    git(local, 'init', '--quiet');
+    commit(local, 'local only');
+    const make = (...args) => spawnSync('make', args, { cwd: makeDir, encoding: 'utf8', env: gitEnv });
+    const expectMake = (status, ...args) => {
+      const res = make(...args);
+      assert.strictEqual(res.status === 0, status === 0, `make ${args.join(' ')} → ${res.status}\n${res.stdout}${res.stderr}`);
+      return res.stdout;
+    };
+    for (const target of ['pull', 'status', 'branches', 'sync-main', 'install']) expectMake(0, target);
+    expectMake(0, 'exec', 'CMD=true');
+    assert.strictEqual(expectMake(1, 'exec', 'CMD=false').match(/✗/g).length, 3, 'every repository must still be visited');
+    expectMake(0, 'exec', 'CMD=test -f file.txt', 'CATEGORY=backend');
+
+    // A blocked checkout
+    git(good, 'checkout', '--quiet', '-b', 'feature');
+    commit(good, 'feature work');
+    fs.writeFileSync(path.join(good, 'file.txt'), 'dirty');
+    expectMake(1, 'checkout', 'BRANCH=main');
+    git(good, 'checkout', '--quiet', '--force', 'main');
+    expectMake(0, 'checkout', 'BRANCH=feature');
+    git(good, 'checkout', '--quiet', 'main');
+
+    // An autostash conflict, which git itself reports as success
+    commit(origin, 'three');
+    fs.writeFileSync(path.join(good, 'file.txt'), 'conflicting edit');
+    assert.ok(expectMake(1, 'pull').includes('✗ apps/good'));
+    git(good, 'checkout', '--quiet', '--force', 'main');
+
+    // An unreachable remote
+    git(good, 'remote', 'set-url', 'origin', path.join(tmpBase, 'gone'));
+    expectMake(1, 'pull');
+    expectMake(1, 'sync-main');
+
+    // A repository git cannot read is a failure, not one without a remote
+    git(good, 'remote', 'set-url', 'origin', origin);
+    expectMake(0, 'pull');
+    fs.writeFileSync(path.join(good, '.git', 'HEAD'), 'garbage');
+    for (const target of ['pull', 'sync-main', 'branches']) expectMake(1, target);
+
+    // An invalid manifest, and one that tries to run a command
+    writeManifest(makeDir, [{ name: 'x', path: 'apps/$(touch PWNED)', category: 'backend' }]);
+    make('status');
+    assert.ok(!fs.existsSync(path.join(makeDir, 'PWNED')), 'a path must never run as a command');
+    fs.writeFileSync(path.join(makeDir, 'repos.json'), '{broken');
+    expectMake(1, 'status');
+    console.log('  ✓ Makefile blueprint: batch targets visit every repository and fail when one fails');
+  }
+
+  console.log('\nResults: 10/10 generate-meta-repo tests passed.\n');
 } finally {
   fs.rmSync(tmpBase, { recursive: true, force: true });
 }

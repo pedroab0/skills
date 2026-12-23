@@ -1,0 +1,172 @@
+// Runs the three fetch_figma.js copies as real processes against a local server that misbehaves
+// the way networks and Figma do. No request leaves the machine.
+const assert = require('assert');
+const fs = require('fs');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+
+console.log('--- Running Figma Fetch Network Tests ---');
+
+const ROOT = path.resolve(__dirname, '..');
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'figma-network-'));
+const requests = []; // { skill, host, url, token }
+const node = { document: { id: '1:2', name: 'Card', type: 'FRAME' }, components: {}, componentSets: {} };
+
+// The file key in the URL picks the behaviour.
+const server = http.createServer((req, res) => {
+  const { url } = req;
+  requests.push({ skill: req.headers['x-skill'], host: req.headers['x-orig-host'], url, token: req.headers['x-figma-token'] });
+  const json = (status, body, headers = {}) => {
+    res.writeHead(status, headers);
+    res.end(JSON.stringify(body));
+  };
+  const cutMidBody = () => {
+    res.writeHead(200, { 'content-length': 1000 });
+    res.write('{"name":');
+    setTimeout(() => req.socket.destroy(), 30);
+  };
+  if (url.startsWith('/cut.png')) return cutMidBody();
+  if (url.startsWith('/down.png')) return json(302, {}, { location: 'http://img.example.com/ok.png' });
+  if (url.startsWith('/ok.png')) return res.end('NEW-IMAGE');
+  if (url.startsWith('/v1/images/')) {
+    return json(200, { images: { '1:2': `https://img.example.com/${(url.match(/img(cut|down)/) || [])[1] || 'ok'}.png` } });
+  }
+  if (url.includes('/variables/')) {
+    return url.includes('var429') ? json(429, {}, { 'retry-after': '300' }) : json(200, { status: 200, meta: {} });
+  }
+  if (url.includes('/files/cut/')) return cutMidBody();
+  if (url.includes('/files/otherhost/')) return json(302, {}, { location: 'https://other.example.com/v1/files/ok/nodes?ids=1:2' });
+  if (url.includes('/files/downgrade/')) return json(302, {}, { location: 'http://api.figma.com/v1/files/ok/nodes?ids=1:2' });
+  if (url.includes('/files/samehost/')) return json(302, {}, { location: '/v1/files/ok/nodes?ids=1:2' });
+  return json(200, { name: 'File', nodes: { '1:2': node } });
+});
+
+const preload = path.join(tmpDir, 'preload.js');
+fs.writeFileSync(
+  preload,
+  `const http = require('http'), https = require('https'), get = http.get;
+const local = (o, cb) => get({ ...o, hostname: '127.0.0.1', port: process.env.MOCK_PORT,
+  headers: { ...o.headers, 'x-orig-host': o.hostname, 'x-skill': process.env.MOCK_SKILL } }, cb);
+http.get = local; https.get = local;`,
+);
+
+async function testSkill(skill) {
+  const cwd = path.join(tmpDir, skill);
+  const home = path.join(cwd, 'home');
+  fs.mkdirSync(home, { recursive: true });
+  const run = (...cliArgs) =>
+    new Promise((resolve) => {
+      const child = spawn(
+        process.execPath,
+        ['-r', preload, path.join(ROOT, skill, 'scripts', 'fetch_figma.js'), ...cliArgs, '--bypass-rate-gate'],
+        {
+          cwd,
+          env: { ...process.env, HOME: home, USERPROFILE: home, FIGMA_ACCESS_TOKEN: 'figd_test', MOCK_PORT: server.address().port, MOCK_SKILL: skill },
+        },
+      );
+      let out = '';
+      child.stdout.on('data', (d) => (out += d));
+      child.stderr.on('data', (d) => (out += d));
+      child.on('close', (status) => resolve({ status, out }));
+    });
+  const file = (name) => path.join(cwd, name);
+  const read = (name) => fs.readFileSync(file(name), 'utf8');
+  const hasSpecFlag = skill !== 'figma-to-code';
+
+  // A response cut mid-body is an error, not a silent exit 0
+  const cut = await run('cut', '1:2');
+  assert.strictEqual(cut.status, 1, `cut response: ${cut.out}`);
+  assert.ok(cut.out.includes('Connection closed'), cut.out);
+
+  // A cut image download keeps the existing image and leaves no partial file
+  fs.writeFileSync(file('keep.png'), 'OLD-IMAGE');
+  const imageCut = await run('imgcut', '1:2', '--force', '-i', '-o', 'keep.png');
+  assert.strictEqual(imageCut.status, 0, imageCut.out);
+  assert.strictEqual(read('keep.png'), 'OLD-IMAGE');
+  assert.ok(imageCut.out.includes('may be outdated'), imageCut.out);
+  assert.deepStrictEqual(fs.readdirSync(cwd).sort(), ['home', 'keep.png'], 'no partial file may be left behind');
+
+  // --force refreshes it
+  await run('ok', '1:2', '--force', '-i', '-o', 'keep.png');
+  assert.strictEqual(read('keep.png'), 'NEW-IMAGE');
+
+  // The token stays on its host, and never travels over a downgraded connection
+  assert.strictEqual((await run('otherhost', '1:2', '--no-variables')).status, 0);
+  assert.strictEqual((await run('samehost', '1:2', '--no-variables')).status, 0);
+  const downgrade = await run('downgrade', '1:2', '--no-variables');
+  assert.strictEqual(downgrade.status, 1);
+  assert.ok(downgrade.out.includes('Refusing to follow a redirect'), downgrade.out);
+  const mine = requests.filter((r) => r.skill === skill);
+  const leaked = mine.filter((r) => r.token && r.host !== 'api.figma.com');
+  assert.deepStrictEqual(leaked, []);
+  assert.ok(mine.some((r) => r.host === 'other.example.com'), 'the redirect must still be followed');
+  assert.ok(mine.some((r) => r.url.includes('/files/ok/') && r.host === 'api.figma.com' && r.token), 'a same-host redirect keeps the token');
+
+  // A 429 on variables keeps the node tree, says so, and records the lockout
+  const limited = await run('var429', '1:2', ...(hasSpecFlag ? ['--spec', 'limited'] : []));
+  assert.strictEqual(limited.status, 0, limited.out);
+  const limitedSpec = JSON.parse(hasSpecFlag ? read('.specs/limited.json') : limited.out);
+  assert.strictEqual(limitedSpec.node.name, 'Card');
+  assert.ok(limitedSpec.tokensUnavailable.includes('300 seconds'));
+  assert.ok(limited.out.includes('rate-limited the variables request'));
+  const gate = JSON.parse(fs.readFileSync(path.join(home, '.figma_ratelimit.json'), 'utf8'));
+  assert.ok(gate.files.var429.lockedUntil > Date.now());
+
+  // An image redirected to http is refused too
+  const imageDowngrade = await run('imgdown', '1:2', '-i', '-o', 'down.png');
+  assert.ok(imageDowngrade.out.includes('Refusing to follow a redirect'), imageDowngrade.out);
+  assert.ok(!fs.existsSync(file('down.png')));
+
+  if (hasSpecFlag) {
+    // Reusing that spec later repeats the warning
+    assert.ok((await run('var429', '1:2', '--spec', 'limited')).out.includes('token names are missing'));
+
+    // The spec survives a failed image download
+    const specImageCut = await run('imgcut', '1:2', '--spec', 'withimage', '-i');
+    assert.strictEqual(specImageCut.status, 0, specImageCut.out);
+    assert.strictEqual(JSON.parse(read('.specs/withimage.json')).node.name, 'Card');
+    assert.deepStrictEqual(fs.readdirSync(file('.specs')).sort(), ['limited.json', 'withimage.json']);
+
+    // --force -i refreshes the preview next to the spec
+    fs.writeFileSync(file('.specs/withimage.png'), 'OLD-IMAGE');
+    await run('ok', '1:2', '--spec', 'withimage', '--force', '-i');
+    assert.strictEqual(read('.specs/withimage.png'), 'NEW-IMAGE');
+
+    // --force only replaces specs, and finds out before spending an API call
+    fs.writeFileSync(file('package.json'), '{"name":"app","type":"module"}');
+    const callsBefore = requests.filter((r) => r.skill === skill).length;
+    const refused = await run('ok', '1:2', '--spec', './package', '--force');
+    assert.strictEqual(refused.status, 1);
+    assert.ok(refused.out.includes('SPEC_PATH_NOT_A_SPEC'), refused.out);
+    assert.strictEqual(read('package.json'), '{"name":"app","type":"module"}');
+    assert.strictEqual(requests.filter((r) => r.skill === skill).length, callsBefore);
+    fs.writeFileSync(file('app-tokens.json'), '{"tokens":{"mine":1}}');
+    assert.strictEqual((await run('ok', '1:2', '--spec', './app-tokens', '--force')).status, 1, "the app's own tokens file is not a spec");
+    fs.writeFileSync(file('.specs/utf16.json'), Buffer.from('\ufeff{"name":"Card","type":"FRAME"}', 'utf16le'));
+    assert.strictEqual((await run('ok', '1:2', '--spec', 'utf16', '--force')).status, 0, 'a UTF-16 spec is a spec');
+    fs.writeFileSync(file('.specs/plugin.json'), '{"name":"Card","type":"FRAME"}');
+    assert.strictEqual((await run('ok', '1:2', '--spec', 'plugin', '--force')).status, 0, 'a plugin export is a spec');
+  }
+  console.log(`  ✓ ${skill}: survives cut connections, 429s and redirects without losing files or the token`);
+}
+
+server.listen(0, '127.0.0.1', async () => {
+  let failed = false;
+  try {
+    assert.strictEqual(
+      fs.readFileSync(path.join(ROOT, 'figma-extractor/scripts/fetch_figma.js'), 'utf8'),
+      fs.readFileSync(path.join(ROOT, 'figma-to-spec/scripts/fetch_figma.js'), 'utf8'),
+      'figma-extractor and figma-to-spec must ship the same fetch_figma.js',
+    );
+    await Promise.all(['figma-extractor', 'figma-to-spec', 'figma-to-code'].map(testSkill));
+  } catch (err) {
+    failed = true;
+    console.error(err);
+  }
+  server.close();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  if (failed) process.exit(1);
+  console.log('\nResults: Figma fetch network tests passed.\n');
+});

@@ -115,7 +115,7 @@ Because there are no atomic commits spanning multiple repositories simultaneousl
 * Convention: every service name in `docker-compose.dev.yml` matches the repository's `name` in the manifest.
 
 ### 4.5. Reproducibility (Version Pinning)
-* Each manifest entry can declare `branch` (default working branch, defaults to `main`) and, optionally, `ref` (pinned tag or commit SHA).
+* Each manifest entry can declare `branch` (checked out on the first clone only; defaults to the remote's default branch) and, optionally, `ref` (pinned tag or commit SHA).
 * Use `ref` to freeze the ecosystem at a known state (e.g., reproducing a bug from release `v2.3`).
 * Suggested advanced command: `make snapshot`, which records the current SHAs of all repositories into `repos.lock.json`, similar to Google's `repo manifest -r`.
 

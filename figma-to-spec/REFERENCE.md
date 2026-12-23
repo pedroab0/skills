@@ -22,6 +22,7 @@ node "<skill-dir>/scripts/analyze_spec.js" <path-or-name> [options]
 | `--markdown` | `-m` | Output a structured GitHub Flavored Markdown UI spec scaffold (default workflow). |
 | `--json` | `-j` | Output the full structured JSON analysis (tree, copy, instances, tokens, assets). |
 | `--output [path]` | `-o [path]` | Write the UI spec (or JSON with `--json`) directly to a file (defaults to `<dir>/<name>-ui.spec.md`, or `ui.spec.md`). |
+| `--force` | `-f` | Overwrite an existing output file, losing its manual edits. |
 | `--max-depth <number>` | | Maximum depth for the structural layout tree (positive integer; default: `6`). |
 | `--no-tree` | | Omit the structural layout tree section from the output. |
 | `--help` | `-h` | Show the help message. |

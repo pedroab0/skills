@@ -782,6 +782,7 @@ Options:
   --markdown, -m         Output a structured GitHub Flavored Markdown specification scaffold
   --json, -j             Output the full structured JSON analysis
   --output [path], -o    Write output to a file (defaults to <dir>/<name>-ui.spec.md, or ui.spec.md)
+  --force, -f            Overwrite an existing output file (its manual edits are lost)
   --max-depth <number>   Maximum depth for the structural layout tree (default: 6)
   --no-tree              Omit the structural layout tree section
   --help, -h             Show this help message
@@ -800,6 +801,7 @@ function parseCliArgs(argv) {
     markdown: false,
     json: false,
     outputPath: null,
+    force: false,
     maxDepth: DEFAULT_MAX_DEPTH,
     includeTree: true,
     target: null,
@@ -819,6 +821,8 @@ function parseCliArgs(argv) {
       } else {
         result.outputPath = 'AUTO';
       }
+    } else if (arg === '--force' || arg === '-f') {
+      result.force = true;
     } else if (arg === '--max-depth') {
       const nextVal = argv[i + 1];
       if (!nextVal || nextVal.startsWith('-')) {
@@ -880,6 +884,14 @@ function main() {
           ? path.relative(process.cwd(), resolvedOut) || resolvedOut
           : parsed.outputPath;
       fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
+      if (fs.existsSync(resolvedOut) && fs.statSync(resolvedOut).isFile()) {
+        if (fs.realpathSync.native(resolvedOut) === fs.realpathSync.native(resolvedPath)) {
+          throw new Error(`"${displayOut}" is the input spec itself. Choose another --output path.`);
+        }
+        if (!parsed.force) {
+          throw new Error(`"${displayOut}" already exists and may contain manual edits. Pass --force to overwrite it, or choose another --output path.`);
+        }
+      }
       fs.writeFileSync(resolvedOut, outContent, 'utf8');
       const sizeKb = (Buffer.byteLength(outContent, 'utf8') / 1024).toFixed(1);
       console.log(`✔ Wrote specification to ${displayOut} (${sizeKb} KB)`);

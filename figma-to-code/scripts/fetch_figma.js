@@ -230,6 +230,14 @@ function getAuthHeaders(token) {
 // Network Utilities
 // -----------------------------------------------------------------------------
 
+function resolveRedirect(location, fromUrl) {
+  const target = new URL(location, fromUrl);
+  if (fromUrl.protocol === 'https:' && target.protocol !== 'https:') {
+    throw new Error(`Refusing to follow a redirect from https to ${target.protocol}//${target.host}`);
+  }
+  return target;
+}
+
 function makeRequest(urlStr, headers = {}, redirectCount = 0) {
   if (redirectCount > 5) {
     return Promise.reject(new Error('Too many HTTP redirects'));
@@ -262,11 +270,21 @@ function makeRequest(urlStr, headers = {}, redirectCount = 0) {
         res.headers.location
       ) {
         res.resume();
-        const redirectUrl = new URL(res.headers.location, urlStr).toString();
-        return resolve(makeRequest(redirectUrl, headers, redirectCount + 1));
+        let redirectUrl;
+        try {
+          redirectUrl = resolveRedirect(res.headers.location, parsedUrl);
+        } catch (err) {
+          return reject(err);
+        }
+        // The token belongs to the host it was meant for, never to a redirect target.
+        const redirectHeaders = redirectUrl.host === parsedUrl.host ? headers : {};
+        return resolve(makeRequest(redirectUrl.toString(), redirectHeaders, redirectCount + 1));
       }
 
       let data = '';
+      res.on('error', (err) => {
+        reject(new Error(`Connection closed before the response was complete (${err.message})`));
+      });
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
         data += chunk;
@@ -332,14 +350,12 @@ function downloadBinaryFile(urlStr, targetPath, redirectCount = 0) {
       fs.mkdirSync(dir, { recursive: true });
     }
 
+    // Written to a temp file first, so a failed download never damages an existing image.
+    const tempPath = `${targetPath}.tmp-${process.pid}`;
     let fileStream = null;
-    const cleanupPartial = () => {
-      if (fileStream) {
-        try {
-          fileStream.destroy();
-        } catch (_) {}
-      }
-      fs.unlink(targetPath, () => {});
+    const fail = (err) => {
+      if (fileStream) fileStream.destroy();
+      fs.unlink(tempPath, () => reject(err));
     };
 
     const req = client.get(options, (res) => {
@@ -349,8 +365,13 @@ function downloadBinaryFile(urlStr, targetPath, redirectCount = 0) {
         res.headers.location
       ) {
         res.resume();
-        const redirectUrl = new URL(res.headers.location, urlStr).toString();
-        return resolve(downloadBinaryFile(redirectUrl, targetPath, redirectCount + 1));
+        let redirectUrl;
+        try {
+          redirectUrl = resolveRedirect(res.headers.location, parsedUrl);
+        } catch (err) {
+          return reject(err);
+        }
+        return resolve(downloadBinaryFile(redirectUrl.toString(), targetPath, redirectCount + 1));
       }
 
       if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -368,28 +389,20 @@ function downloadBinaryFile(urlStr, targetPath, redirectCount = 0) {
         return reject(err);
       }
 
-      fileStream = fs.createWriteStream(targetPath);
-      res.pipe(fileStream);
-
+      fileStream = fs.createWriteStream(tempPath);
+      res.on('error', fail);
+      fileStream.on('error', fail);
       fileStream.on('finish', () => {
-        fileStream.close(() => resolve(targetPath));
+        fileStream.close(() => fs.rename(tempPath, targetPath, (err) => (err ? fail(err) : resolve(targetPath))));
       });
-
-      fileStream.on('error', (err) => {
-        cleanupPartial();
-        reject(err);
-      });
+      res.pipe(fileStream);
     });
 
-    req.on('error', (err) => {
-      cleanupPartial();
-      reject(err);
-    });
+    req.on('error', fail);
 
     req.setTimeout(30000, () => {
       req.destroy();
-      cleanupPartial();
-      reject(new Error('Image download timed out after 30 seconds'));
+      fail(new Error('Image download timed out after 30 seconds'));
     });
   });
 }
@@ -1168,8 +1181,16 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
   // Fetch variables unless explicitly disabled
   let varMap = {};
   let tokensDictionary = null;
+  let tokensUnavailable = null;
   if (!options.noVariables) {
-    const varsMeta = await fetchFigmaVariables(fileKey, headers, options);
+    let varsMeta = null;
+    try {
+      varsMeta = await fetchFigmaVariables(fileKey, headers, options);
+    } catch (e) {
+      // Only a 429 gets here. The node tree already cost a Tier 1 call, so keep it.
+      if (!e.isCircuitBreaker) recordRateLimitLockout(fileKey, e.retryAfter);
+      tokensUnavailable = `Figma rate-limited the variables request (429), so design token names are missing. Re-run with --force${e.retryAfter ? ` after ${e.retryAfter} seconds` : ' later'} to add them.`;
+    }
     const built = buildVariableMap(varsMeta);
     varMap = built.varMap;
     tokensDictionary = built.dictionary;
@@ -1208,6 +1229,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
       if (options.includeTokens && tokensDictionary) {
         rawRes.tokens = tokensDictionary;
       }
+      if (tokensUnavailable) rawRes.tokensUnavailable = tokensUnavailable;
       return rawRes;
     }
 
@@ -1218,6 +1240,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
     if (options.includeTokens && tokensDictionary) {
       res.tokens = tokensDictionary;
     }
+    if (tokensUnavailable) res.tokensUnavailable = tokensUnavailable;
     return res;
   }
 
@@ -1232,6 +1255,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
     if (options.includeTokens && tokensDictionary) {
       rawRes.tokens = tokensDictionary;
     }
+    if (tokensUnavailable) rawRes.tokensUnavailable = tokensUnavailable;
     return rawRes;
   }
 
@@ -1242,6 +1266,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
   if (options.includeTokens && tokensDictionary) {
     res.tokens = tokensDictionary;
   }
+  if (tokensUnavailable) res.tokensUnavailable = tokensUnavailable;
   return res;
 }
 
@@ -1526,8 +1551,9 @@ async function main() {
           );
         }
       } catch (imgErr) {
+        const keptOld = config.imagePath && fs.existsSync(path.resolve(config.imagePath));
         imageResult = {
-          error: `Failed to download image preview: ${imgErr.message}`,
+          error: `Failed to download image preview: ${imgErr.message}${keptOld ? ` The previous ${config.imagePath} was kept and may be outdated.` : ''}`,
         };
       }
     }

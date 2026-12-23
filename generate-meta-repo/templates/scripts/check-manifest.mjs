@@ -10,6 +10,8 @@ const ignored = new Set(readFileSync(join(ROOT, ".gitignore"), "utf-8").split("\
 const errors = [];
 const seen = { name: new Set(), path: new Set(), port: new Set() };
 const normalizedPaths = [];
+// Paths reach the shell through the Makefile, so only names that need no quoting are allowed.
+const SAFE_PATH = /^[\p{L}\p{N}_.@][\p{L}\p{N}_.@-]*(\/[\p{L}\p{N}_.@][\p{L}\p{N}_.@-]*)*\/?$/u;
 
 for (const repo of repos) {
   const id = repo.name ?? "<unnamed>";
@@ -20,6 +22,15 @@ for (const repo of repos) {
   if (repo.run && !["docker", "host"].includes(repo.run)) errors.push(`${id}: 'run' must be 'docker' or 'host'`);
   if (repo.run && !repo.port) errors.push(`${id}: runnable services require 'port'`);
 
+  for (const field of ["remote", "branch", "ref"]) {
+    if (repo[field] == null) continue;
+    if (typeof repo[field] !== "string" || repo[field].startsWith("-")) errors.push(`${id}: '${field}' must be text that does not start with '-'`);
+  }
+  // The value is never printed: CI logs would keep the secret.
+  if (/^https?:\/\/[^/]*@|:\/\/[^/]*:[^/]*@/i.test(repo.remote ?? "")) {
+    errors.push(`${id}: 'remote' contains a user or token before '@'; remove it and let git's credential helper sign in (revoke the token if it was ever committed)`);
+  }
+
   for (const key of ["name", "path", "port"]) {
     if (repo[key] == null) continue;
     if (seen[key].has(repo[key])) errors.push(`duplicate ${key}: ${repo[key]}`);
@@ -27,8 +38,8 @@ for (const repo of repos) {
   }
 
   if (repo.path) {
-    if (repo.path.startsWith("/") || repo.path.startsWith("./") || repo.path.includes("..") || repo.path.includes("\\")) {
-      errors.push(`${id}: 'path' must be a clean relative forward-slash path (got '${repo.path}')`);
+    if (!SAFE_PATH.test(repo.path) || /(^|\/)\.+(\/|$)/.test(repo.path)) {
+      errors.push(`${id}: 'path' must be a clean relative forward-slash path with only letters, numbers, '.', '_', '@' and '-' (got '${repo.path}')`);
     } else {
       const cleanPath = repo.path.replace(/\/+$/, "");
       normalizedPaths.push({ id, path: cleanPath });

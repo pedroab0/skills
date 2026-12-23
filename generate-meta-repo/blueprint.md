@@ -82,7 +82,7 @@ node_modules/
 
 **Fields**:
 - **Required**: `name` (`^[a-z][a-z0-9-]*$`, unique), `path` (unique), `category` (`frontend`, `backend`, `library`, `iac`, `legacy`, etc.).
-- **Optional**: `remote` (SSH/HTTPS URL, or `null` for local-only repositories — skipped safely by `bootstrap.mjs`), `product`, `stack`, `port` (required and unique whenever `run` is set), `run` (`"docker"` or `"host"`), `dev` (dev command for `"host"` services, defaults to `"pnpm dev"`), `branch` (defaults to remote default), `ref` (pinned tag or commit SHA), `companion` / `companionOf` (for sibling IaC/deploy pairs), and `checks` (`lint`, `typecheck`, `test` commands used by agents and `make check`).
+- **Optional**: `remote` (SSH/HTTPS URL, or `null` for local-only repositories — skipped safely by `bootstrap.mjs`), `product`, `stack`, `port` (required and unique whenever `run` is set), `run` (`"docker"` or `"host"`), `dev` (dev command for `"host"` services, defaults to `"pnpm dev"`), `branch` (defaults to remote default; used only for the first clone), `ref` (pinned tag or commit SHA; every `make bootstrap` moves the clone to it, or reports the repo as failed if that would discard work), `companion` / `companionOf` (for sibling IaC/deploy pairs), and `checks` (`lint`, `typecheck`, `test` commands used by agents and `make check`).
 
 ```json
 {
@@ -191,10 +191,10 @@ node "<skill-dir>/scripts/copy_templates.js" "<workspace>"
 
 | Template Source (inside `<skill-dir>`) | Target Destination | Behavior & Flags |
 | :--- | :--- | :--- |
-| `templates/scripts/bootstrap.mjs` | `scripts/bootstrap.mjs` | Clones missing repos (`--branch`, optional `ref` checkout) and updates existing `<path>/.git` clones via `git fetch --all --prune`. Skips `remote: null`. Flags: `--https`, `--dry-run`, `--all`, `--legacy`, `--category=<cat>`, `--product=<prod>`. |
+| `templates/scripts/bootstrap.mjs` | `scripts/bootstrap.mjs` | Clones missing repos (`--branch`, optional `ref` checkout) and updates existing `<path>/.git` clones via `git fetch --all --prune`, moving them to `ref` when it is set. Runs `check-manifest.mjs` first and stops if the manifest is invalid. Skips `remote: null`. Flags: `--https`, `--dry-run`, `--all`, `--legacy`, `--category=<cat>`, `--product=<prod>`. |
 | `templates/scripts/run.mjs` | `scripts/run.mjs` | Lists runnable services (`run` field) when called with no args; starts `"docker"` services via `docker compose up -d --wait` (honors `BUILD=1`) and `"host"` services via `repo.dev` (`pnpm dev` fallback); cleans up on `SIGINT`/`SIGTERM`. |
-| `templates/scripts/install-cli.mjs` | `scripts/install-cli.mjs` | Interactive global CLI installer (`zsh`, `bash`, `fish`). Registers `<alias> <command>` running `make --no-print-directory -C "<root>"` from any subdirectory without modifying system `make`. Supports `--name=<alias>` and `--uninstall`. Records the workspace's absolute path (re-run `make setup-cli` if moved). |
-| `templates/scripts/check-manifest.mjs` | `scripts/check-manifest.mjs` | Validates required fields (`name`, `path`, `category`), lowercase hyphenated `name`, clean relative forward-slash `path`, valid `run` + `port` pairing, duplicate `name`/`path`/`port`, nested-repo path prevention, `companion`/`companionOf` references, and top-level `.gitignore` coverage (`/<top>/`). |
+| `templates/scripts/install-cli.mjs` | `scripts/install-cli.mjs` | Interactive global CLI installer (`zsh`, `bash`, `fish`). Registers `<alias> <command>` running `make --no-print-directory -C "<root>"` from any subdirectory without modifying system `make`. Supports `--name=<alias>` and `--uninstall`, and leaves the CLIs of other workspaces alone. Records the workspace's absolute path (re-run `make setup-cli` if moved). |
+| `templates/scripts/check-manifest.mjs` | `scripts/check-manifest.mjs` | Validates required fields (`name`, `path`, `category`), lowercase hyphenated `name`, clean relative forward-slash `path` (no spaces or shell characters), `remote` without a user or token (HTTPS), valid `run` + `port` pairing, duplicate `name`/`path`/`port`, nested-repo path prevention, `companion`/`companionOf` references, and top-level `.gitignore` coverage (`/<top>/`). |
 | `templates/meta-repo.yml` | `.github/workflows/meta-repo.yml` | Runs `node scripts/check-manifest.mjs` and `node scripts/bootstrap.mjs --all --dry-run` on `push` and `pull_request` (Node 20). |
 
 ---
@@ -213,10 +213,13 @@ SHELL         := /bin/bash
 COMPOSE       := docker compose -f docker-compose.dev.yml
 
 # Single source of truth: paths derived from repos.json (optional filter CATEGORY=<name>)
-REPO_PATHS = $(shell node -p "require('./repos.json').repos.filter(r => !'$(CATEGORY)' || r.category === '$(CATEGORY)').map(r => r.path).join(' ')")
+REPO_PATHS = $$(node -p "require('./repos.json').repos.filter(r => !'$(CATEGORY)' || r.category === '$(CATEGORY)').map(r => r.path).join(' ')")
 
-# Iterates only over cloned repositories. Usage: @$(FOR_EACH) <command using $$p>; done
-FOR_EACH = for p in $(REPO_PATHS); do [ -d "$$p/.git" ] || continue;
+# Iterates only over cloned repositories. Set rc=1 when a repository fails, so make fails too.
+# Usage: @$(FOR_EACH) <command using $$p> || { echo "✗ $$p"; rc=1; }; $(END_EACH)
+FOR_EACH = paths=$(REPO_PATHS) || exit 1; rc=0; for p in $$paths; do [ -d "$$p/.git" ] || continue; \
+	git -C "$$p" rev-parse --git-dir >/dev/null || { echo "✗ $$p"; rc=1; continue; };
+END_EACH = done; exit $$rc
 
 .PHONY: help bootstrap bootstrap-frontend bootstrap-product bootstrap-legacy bootstrap-all \
         bootstrap-https install setup-cli remove-cli check-manifest run dev-infra dev-logs \
@@ -248,9 +251,9 @@ bootstrap-https: ## Same as bootstrap, using HTTPS
 
 install: ## Install dependencies in each cloned repository (auto-detected by lockfile)
 	@$(FOR_EACH) \
-		if [ -f "$$p/pnpm-lock.yaml" ]; then echo "── $$p (pnpm)"; (cd "$$p" && pnpm install --frozen-lockfile) || echo "✗ $$p"; \
-		elif [ -f "$$p/go.mod" ]; then echo "── $$p (go)"; (cd "$$p" && go mod download) || echo "✗ $$p"; fi; \
-	done
+		if [ -f "$$p/pnpm-lock.yaml" ]; then echo "── $$p (pnpm)"; (cd "$$p" && pnpm install --frozen-lockfile) || { echo "✗ $$p"; rc=1; }; \
+		elif [ -f "$$p/go.mod" ]; then echo "── $$p (go)"; (cd "$$p" && go mod download) || { echo "✗ $$p"; rc=1; }; fi; \
+	$(END_EACH)
 
 setup-cli: ## Install the global workspace CLI into your shell (zsh/bash/fish)
 	@node scripts/install-cli.mjs
@@ -279,41 +282,47 @@ dev-down-v: ## Stop all containers and remove volumes (clean slate)
 
 # ── Batch Git ─────────────────────────────────────────────
 pull: ## git pull --rebase --autostash across all repositories
-	@$(FOR_EACH) echo "── $$p"; git -C "$$p" pull --rebase --autostash --quiet || echo "✗ $$p"; done
+	@$(FOR_EACH) \
+		git -C "$$p" rev-parse --verify --quiet '@{upstream}' >/dev/null 2>&1 || { echo "· $$p (no upstream branch, skipped)"; continue; }; \
+		echo "── $$p"; \
+		{ git -C "$$p" pull --rebase --autostash --quiet && [ -z "$$(git -C "$$p" ls-files -u)" ]; } || \
+			{ echo "✗ $$p (see: git -C $$p status; autostashed changes stay in git stash list)"; rc=1; }; \
+	$(END_EACH)
 
 status: ## Short git status across all repositories
 	@$(FOR_EACH) \
-		changes=$$(git -C "$$p" status --short); branch=$$(git -C "$$p" branch --show-current); \
+		changes=$$(git -C "$$p" status --short) || { echo "✗ $$p"; rc=1; continue; }; branch=$$(git -C "$$p" branch --show-current); \
 		if [ -n "$$changes" ]; then echo "── $$p ($$branch)"; echo "$$changes"; else echo "── $$p ($$branch) ✓"; fi; \
-	done
+	$(END_EACH)
 
 branches: ## Show active branch for each repository
 	@printf "%-30s %s\n" "REPOSITORY" "BRANCH"
-	@$(FOR_EACH) printf "%-30s %s\n" "$$p" "$$(git -C "$$p" branch --show-current)"; done
+	@$(FOR_EACH) printf "%-30s %s\n" "$$p" "$$(git -C "$$p" branch --show-current)"; $(END_EACH)
 
 checkout: ## Switch branch where it exists: make checkout BRANCH=feat/SPEC-042
 	@test -n "$(BRANCH)" || { echo "Specify BRANCH=<name>"; exit 1; }
 	@$(FOR_EACH) \
 		if git -C "$$p" rev-parse --verify --quiet "$(BRANCH)" >/dev/null || \
 		   git -C "$$p" rev-parse --verify --quiet "origin/$(BRANCH)" >/dev/null; then \
-			git -C "$$p" checkout --quiet "$(BRANCH)" && echo "✓ $$p"; \
+			git -C "$$p" checkout --quiet "$(BRANCH)" && echo "✓ $$p" || { echo "✗ $$p"; rc=1; }; \
 		else echo "· $$p (branch not found)"; fi; \
-	done
+	$(END_EACH)
 
 sync-main: ## Update each repository's default branch without leaving the current branch
 	@$(FOR_EACH) \
+		git -C "$$p" remote get-url origin >/dev/null 2>&1 || { echo "· $$p (no remote, skipped)"; continue; }; \
 		def=$$(git -C "$$p" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null); \
 		def=$${def#origin/}; def=$${def:-main}; \
 		if [ "$$(git -C "$$p" branch --show-current)" = "$$def" ]; then \
 			git -C "$$p" pull --ff-only --quiet; \
 		else \
 			git -C "$$p" fetch --quiet origin "$$def:$$def"; \
-		fi && echo "✓ $$p ($$def)" || echo "✗ $$p ($$def)"; \
-	done
+		fi && echo "✓ $$p ($$def)" || { echo "✗ $$p ($$def)"; rc=1; }; \
+	$(END_EACH)
 
 exec: ## Run a command in each repository: make exec CMD="git log -1 --oneline" [CATEGORY=backend]
 	@test -n '$(CMD)' || { echo 'Specify CMD="<command>"'; exit 1; }
-	@$(FOR_EACH) echo "── $$p"; (cd "$$p" && $(CMD)) || echo "✗ $$p"; done
+	@$(FOR_EACH) echo "── $$p"; (cd "$$p" && $(CMD)) || { echo "✗ $$p"; rc=1; }; $(END_EACH)
 ```
 
 **Tailoring rules**:
