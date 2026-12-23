@@ -178,7 +178,7 @@ skills/
 ├── figma-node-builder/       # Domain: Design & Spec-Driven Development (Step 3: Implement)
 ├── figma-to-code/            # Domain: Rapid Prototyping (One-Shot)
 ├── test/                     # Cross-agent installer & documentation parity test suite
-└── evals/                    # Multi-model evaluation rubrics (Haiku, Sonnet, Opus)
+└── evals/                    # Agent evals: triggers, behaviour and token cost (see evals/README.md)
 ```
 
 ---
