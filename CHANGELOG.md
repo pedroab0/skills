@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Installer**: Installing onto a clone of this repository deleted the skill source. It is now refused, copies are staged before they replace anything, and a failed install exits 1.
 - **Figma fetcher (all three copies)**: A connection cut mid-response exited 0 with no output. A rate limit on the variables request, or a failed image download, no longer discards the node tree or an existing preview. `--force -i` refreshes the preview in every skill, and `--force` no longer overwrites files that are not specs.
+- **ES module projects**: Skills installed inside a project whose `package.json` has `"type": "module"`, such as any Vite app, failed with `require is not defined`. Each `scripts/` folder now declares itself CommonJS.
 - **Workspace CLI installer (`install-cli.mjs`)**: Workspaces no longer remove each other's command from the shell configuration file.
 
 ### Security
