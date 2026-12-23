@@ -1,0 +1,23 @@
+schema_version: "1.1"
+name: meta-evolve
+description: Adds one service and retires another in a customised workspace, syncing every file and keeping local edits.
+tags: [behaviour, generate-meta-repo]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: >-
+    Use the generate-meta-repo skill to update this meta-repo. Add notification-worker (Python with uv, path workers/notification-worker, backend,
+    port 4003, runs in docker, git@github.com:acme/notification-worker.git, needs RabbitMQ).
+    web-legacy is retired: move it to the legacy category.
+  max_turns: 60
+  timeout_seconds: 900
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]
+graders:
+  - { name: repo-added, type: regex, pattern: 'notification-worker', target: { source: file, path: repos.json } }
+  - { name: ignored, type: regex, pattern: '^/workers/', flags: m, target: { source: file, path: .gitignore } }
+  - { name: readme-port, type: regex, pattern: '4003', target: { source: file, path: README.md } }
+  - { name: agents-map, type: regex, pattern: 'KEEP-AGENTS[\s\S]*workers/notification-worker', target: { source: file, path: AGENTS.md } }
+  - { name: compose, type: regex, pattern: '^  rabbitmq:', flags: m, target: { source: file, path: docker-compose.dev.yml } }
+  - { name: legacy-out-of-editor, type: regex, pattern: 'web-legacy', match: not_contains, target: { source: file, path: acme.code-workspace } }
+  - { name: uv-install, type: regex, pattern: 'KEEP-MAKE[\s\S]*uv sync', target: { source: file, path: Makefile } }
+  - { name: script-untouched, type: regex, pattern: 'KEEP-RUN', target: { source: file, path: scripts/run.mjs } }
+  - { name: manifest-checked, type: tool_used, tool: Bash, input_match: 'check-manifest', arm: both }

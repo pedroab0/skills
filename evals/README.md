@@ -1,22 +1,43 @@
-# Agent Evaluation Rubrics (Evals)
+# Agent Evals
 
-This directory contains data-driven evaluation rubrics for the `@pedroab0/skills` suite following the [Anthropic Agent Skills evaluation standard](https://platform.claude.com/docs/pt-BR/agents-and-tools/agent-skills/best-practices#evaluations-and-iteration).
+Three layers, cheapest first. Put each check in the cheapest layer that can catch the problem.
 
-## How to Run Agent Evals
+| Layer | Answers | Cost | Run |
+| :--- | :--- | :--- | :--- |
+| `test/test_token_budget.js` | Did a skill or its script output grow? | Free | `npm test` |
+| `evals/cases/trigger-*` | Does the right skill fire, and only that one? | About a cent per case on a small model | `npm run evals -- --case 'trigger-*'` |
+| `evals/cases/*` (the rest) | Is the result right once the skill is used, and at what token cost? | A few cents per case on a small model | `npm run evals` |
 
-Agent evals evaluate the agent's end-to-end autonomous decision making, tool choice, boundary enforcement, and output fidelity.
+What a script does on its own (parsing, exit codes, overwriting files) belongs in its unit tests, not here.
 
-To run an evaluation:
+## How it works
 
-1. **Clean Session**: Open a fresh agent session (e.g. in Claude Code, Antigravity, Cursor, Kiro, OpenCode, or Codex) with only the target skill installed.
-2. **Submit Query**: Send the exact `query` specified in the evaluation scenario.
-3. **Score Expected Behaviors**: Inspect the agent's execution transcript and resulting workspace files against each item in `expected_behavior`.
-4. **Iterate Across Models**: Test with light models (e.g. Haiku / Flash), balanced models (Sonnet), and advanced reasoning models (Opus / Pro) to ensure instructions are sufficiently explicit without being overly verbose.
+Cases run on [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals), which ships with Claude Code. `.claude-plugin/plugin.json` points it at the five skill folders and at `evals/cases/`. Each run gets an empty workspace, none of your own settings or skills, and no Figma token or network.
 
-## Evaluation Files
+- `cases/<name>/case.yaml`: prompt, limits and graders. Graders are deterministic (file content, files created, tools called). No model grades another model.
+- `cases/<name>/fixture.sh`: same two lines everywhere; it asks `fixtures/workspace.js` for the case's starting files.
+- `fixtures/workspace.js`: builds them. Figma specs start as raw API nodes and go through the current `pruneFigmaNode`, so a change in the extractor reaches every case without editing fixtures.
 
-- `figma-extractor.json`: Ingest boundaries, quota preservation, and proactive spec reuse.
-- `figma-to-spec.json`: Offline JSON and URL ingestion, codebase-aware gap analysis vs standalone Markdown specs, cross-skill disambiguation, proactive cache reuse, and Zero-Hammer rate-limit boundaries.
-- `figma-node-builder.json`: Component reuse (anti-div soup), icon fallback protocol, and validation feedback loops.
-- `figma-to-code.json`: Disambiguation from `figma-to-spec` / `figma-extractor`, codebase discovery, and image placeholder protocol.
-- `generate-meta-repo.json`: Greenfield polyglot meta-repo scaffolding, existing local clone migration, and incremental Day-2 workspace evolution.
+Trigger prompts never name a skill. The other prompts do, so a skill that fails to fire does not hide how good its instructions are.
+
+## Comparing a change
+
+```bash
+npm run evals:check                                                       # free: loads every case, runs none
+npm run evals -- --model haiku --runs 3 --max-cost-usd 3 --output-dir /tmp/before
+# ...edit the skill...
+npm run evals -- --model haiku --runs 3 --max-cost-usd 3 --output-dir /tmp/after
+node evals/report.js /tmp/before /tmp/after                               # score, turns, cost and tokens per case
+```
+
+`evals:check` always exits 2 (its budget is $0), so read the output: a `✗` line is a case that will not load, a `⚠` line a grader that cannot pass. A misspelled key under `execution:` is ignored without a message.
+
+Add `--ablation with-without` to a single run, and `report.js` compares no skills with skills. Read that comparison only where both sides can pass: `extract-no-token`, `meta-greenfield` and `meta-credentials` check files and commands that only the skill defines, so they score near zero without it.
+
+Keep a change when the score holds or rises and tokens fall. One run is an anecdote: use at least 3 runs before believing a difference, and repeat the check on a larger model before a release.
+
+`npm run evals` allows Bash, Write and Edit inside the sandbox and runs the fixture scripts as you. Results stay local (`--no-publish`). On macOS the sandbox may block the Xcode `git` shim; agents then read `.git/config` directly.
+
+## Manual rubrics
+
+`figma-*.json` and `generate-meta-repo.json` in this folder are the earlier prose rubrics. They have no fixtures or runner, and several need a real Figma token. Use them for a manual check against the live API.

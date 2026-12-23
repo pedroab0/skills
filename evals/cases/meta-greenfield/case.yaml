@@ -1,0 +1,25 @@
+schema_version: "1.1"
+name: meta-greenfield
+description: Small new workspace. Also the reference case for the token cost of generate-meta-repo.
+tags: [behaviour, generate-meta-repo]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: >-
+    Use the generate-meta-repo skill to create a meta-repo in this folder. Name acme-workspace, CLI alias acme,
+    editor file acme.code-workspace.
+    web-portal: Next.js, port 3000, runs on the host with pnpm dev, git@github.com:acme/web-portal.git.
+    checkout-api: Node.js, port 4001, runs in docker, git@github.com:acme/checkout-api.git.
+    legacy-monolith: PHP, legacy, branch master, git@github.com:acme/legacy-monolith.git.
+    Backing infra is Postgres 16. Do not clone anything.
+  max_turns: 80
+  timeout_seconds: 1200
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]
+graders:
+  - { name: manifest-checked, type: tool_used, tool: Bash, input_match: 'check-manifest', arm: both }
+  - { name: manifest-complete, type: regex, pattern: 'web-portal[\s\S]*checkout-api[\s\S]*legacy-monolith', target: { source: file, path: repos.json } }
+  - { name: subprojects-ignored, type: regex, pattern: '^/legacy/', flags: m, target: { source: file, path: .gitignore } }
+  - { name: makefile-uses-tabs, type: regex, pattern: '^\t', flags: m, target: { source: file, path: Makefile } }
+  - { name: chosen-alias-in-makefile, type: regex, pattern: '--name[= ]acme\b', target: { source: file, path: Makefile } }
+  - { name: no-dead-commands, type: regex, pattern: '/speckit|\.ai/workflows|\.ai/roles|anti-patterns\.md', match: not_contains, target: { source: file, path: CLAUDE.md } }
+  - { name: service-in-compose, type: regex, pattern: '^  checkout-api:', flags: m, target: { source: file, path: docker-compose.dev.yml } }
+  - { name: legacy-not-in-editor, type: regex, pattern: 'legacy/', match: not_contains, target: { source: file, path: acme.code-workspace } }

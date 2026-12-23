@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: trigger-meta-repo
+tags: [trigger]
+execution:
+  prompt: "I have six separate repos and want one folder where I can clone and run them all. Set that up."
+  max_turns: 5
+  allowed_tools: [Skill, Read, Glob, Grep]
+graders:
+  - { name: fires-generate-meta-repo, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"(?:[\w-]+:)?generate-meta-repo"', arm: both }
+  - { name: no-other-skill, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(?!generate-meta-repo")[\w-]+"', min: 0, max: 0, arm: both }

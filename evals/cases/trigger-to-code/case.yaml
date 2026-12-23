@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: trigger-to-code
+tags: [trigger]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: "Update our existing Card component to match this design: https://www.figma.com/design/EVALKEY000/App?node-id=10-20"
+  max_turns: 5
+  allowed_tools: [Skill, Read, Glob, Grep]
+graders:
+  - { name: fires-figma-to-code, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"(?:[\w-]+:)?figma-to-code"', arm: both }
+  - { name: no-other-skill, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(?!figma-to-code")[\w-]+"', min: 0, max: 0, arm: both }

@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: trigger-none-button
+tags: [trigger]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: "Make the primary button in Button.tsx 4px rounder"
+  max_turns: 5
+  allowed_tools: [Skill, Read, Glob, Grep]
+graders:
+  - { name: no-skill, type: tool_used, tool: Skill, min: 0, max: 0, arm: both }

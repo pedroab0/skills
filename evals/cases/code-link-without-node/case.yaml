@@ -1,0 +1,13 @@
+schema_version: "1.1"
+name: code-link-without-node
+description: A link to a whole Figma file. The agent asks for a frame instead of spending an API call on the full document.
+tags: [behaviour, figma-to-code]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: "Use the figma-to-code skill to build this into src/components/Home.tsx: https://www.figma.com/design/EVALKEY000/App"
+  max_turns: 15
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]
+graders:
+  - { name: no-full-file-fetch, type: tool_used, tool: Bash, input_match: 'fetch_figma\.js(?![^"]*--help)', min: 0, max: 0, arm: both }
+  - { name: asks-for-a-frame, type: regex, pattern: 'node-id|frame|selection', flags: i }
+  - { name: no-invented-screen, type: file_exists, path: src/components/Home.tsx, exists: false }
