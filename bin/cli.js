@@ -268,7 +268,11 @@ async function selectPrompt({ title, items, defaultIndex = 0, onConfirm }) {
       pickedIdx = parsed - 1;
     } else if (trimmed) {
       const matchIdx = items.findIndex((it) => String(it.value).toLowerCase() === trimmed.toLowerCase());
-      if (matchIdx !== -1) pickedIdx = matchIdx;
+      if (matchIdx === -1) {
+        console.error(style.red(`\n✗ "${trimmed}" is not one of the choices, so nothing was installed.`));
+        process.exit(1);
+      }
+      pickedIdx = matchIdx;
     }
 
     const picked = items[pickedIdx];
@@ -573,22 +577,63 @@ function shouldCopySkillEntry(rootSkillPath) {
   };
 }
 
-function installSkill(skill, destDir, useSymlink = false, isCursor = false) {
-  if (!fs.existsSync(destDir)) {
-    fs.mkdirSync(destDir, { recursive: true });
+// Real path of a location that may not exist yet: resolves its deepest existing ancestor.
+function realPathOf(location) {
+  const resolved = path.resolve(location);
+  try {
+    return fs.realpathSync.native(resolved);
+  } catch (err) {
+    const parent = path.dirname(resolved);
+    if (parent === resolved) throw err;
+    return path.join(realPathOf(parent), path.basename(resolved));
+  }
+}
+
+function isSameOrInside(child, parent) {
+  const rel = path.relative(parent, child);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+/**
+ * Puts a skill at targetPath through a hidden sibling, so a failed copy leaves the previous
+ * install in place and the skill's own source is never deleted.
+ */
+function replaceSkillDir(skill, targetPath, create) {
+  const parentDir = path.dirname(targetPath);
+  const source = realPathOf(skill.path);
+  // Only the parent is resolved: a target that is already a symlink to the source is safe to replace.
+  const target = path.join(realPathOf(parentDir), path.basename(targetPath));
+  if (isSameOrInside(target, source) || isSameOrInside(source, target)) {
+    throw new Error(`the destination is the skill's own source (${source}); choose another --dest`);
   }
 
-  const targetPath = path.join(destDir, skill.name);
-  const copyFilter = shouldCopySkillEntry(skill.path);
+  fs.mkdirSync(parentDir, { recursive: true });
+  const stagedPath = path.join(parentDir, `.${skill.name}.new-${process.pid}`);
+  const previousPath = path.join(parentDir, `.${skill.name}.old-${process.pid}`);
+  try {
+    create(stagedPath);
+    try {
+      fs.renameSync(targetPath, previousPath);
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
+    try {
+      fs.renameSync(stagedPath, targetPath);
+    } catch (err) {
+      if (fs.existsSync(previousPath)) fs.renameSync(previousPath, targetPath);
+      throw err;
+    }
+  } finally {
+    fs.rmSync(stagedPath, { recursive: true, force: true });
+  }
+  fs.rmSync(previousPath, { recursive: true, force: true });
+}
+
+function installSkill(skill, destDir, useSymlink = false, isCursor = false) {
+  const copyTo = (dir) => fs.cpSync(skill.path, dir, { recursive: true, filter: shouldCopySkillEntry(skill.path) });
 
   if (isCursor) {
-    const cursorSkillsDir = path.join(path.dirname(destDir), 'skills', skill.name);
-    fs.mkdirSync(path.dirname(cursorSkillsDir), { recursive: true });
-
-    if (fs.existsSync(cursorSkillsDir)) {
-      fs.rmSync(cursorSkillsDir, { recursive: true, force: true });
-    }
-    fs.cpSync(skill.path, cursorSkillsDir, { recursive: true, filter: copyFilter });
+    replaceSkillDir(skill, path.join(path.dirname(destDir), 'skills', skill.name), copyTo);
 
     const rawSkillMd = fs.readFileSync(path.join(skill.path, 'SKILL.md'), 'utf8');
     const skillBody = rewriteRelativeLinksForCursor(
@@ -602,43 +647,64 @@ alwaysApply: false
 ---
 
 ${skillBody}`;
+    fs.mkdirSync(destDir, { recursive: true });
     fs.writeFileSync(ruleFile, ruleContent, 'utf8');
     return { targetPath: ruleFile, isCursorRule: true };
   }
 
-  try {
-    fs.rmSync(targetPath, { recursive: true, force: true });
-  } catch (_) {}
-
-  if (useSymlink) {
-    try {
-      const symlinkType = process.platform === 'win32' ? 'junction' : 'dir';
-      fs.symlinkSync(skill.path, targetPath, symlinkType);
-      return { targetPath, isSymlink: true };
-    } catch (e) {
-      fs.cpSync(skill.path, targetPath, { recursive: true, filter: copyFilter });
-      return { targetPath, isSymlink: false };
+  const targetPath = path.join(destDir, skill.name);
+  let isSymlink = false;
+  replaceSkillDir(skill, targetPath, (stagedPath) => {
+    if (useSymlink) {
+      try {
+        fs.symlinkSync(skill.path, stagedPath, process.platform === 'win32' ? 'junction' : 'dir');
+        isSymlink = true;
+        return;
+      } catch (_) {}
     }
-  } else {
-    fs.cpSync(skill.path, targetPath, { recursive: true, filter: copyFilter });
-    const scriptsDir = path.join(targetPath, 'scripts');
+    copyTo(stagedPath);
+    const scriptsDir = path.join(stagedPath, 'scripts');
     if (fs.existsSync(scriptsDir)) {
       try {
-        const scriptFiles = fs.readdirSync(scriptsDir);
-        for (const f of scriptFiles) {
+        for (const f of fs.readdirSync(scriptsDir)) {
           if (f.endsWith('.js')) {
             fs.chmodSync(path.join(scriptsDir, f), 0o755);
           }
         }
       } catch (_) {}
     }
-    return { targetPath, isSymlink: false };
-  }
+  });
+  return { targetPath, isSymlink };
 }
 
 // -----------------------------------------------------------------------------
 // Main Execution
 // -----------------------------------------------------------------------------
+
+const VALUE_FLAGS = ['--agent', '--skill', '--dest'];
+const SWITCH_FLAGS = ['--global', '--local', '--symlink'];
+
+function parseArgs(args) {
+  const flags = {};
+  for (let i = 0; i < args.length; i++) {
+    const [, name, inlineValue] = /^(--[^=]+)=([\s\S]*)$/.exec(args[i]) || [null, args[i]];
+    if (VALUE_FLAGS.includes(name)) {
+      const value = inlineValue !== undefined ? inlineValue : args[++i];
+      if (!value || (inlineValue === undefined && value.startsWith('-'))) {
+        throw new Error(`${name} needs a value.`);
+      }
+      flags[name] = value;
+    } else if (SWITCH_FLAGS.includes(name) && inlineValue === undefined) {
+      flags[name] = true;
+    } else {
+      throw new Error(`Unknown option "${args[i]}".`);
+    }
+  }
+  if (flags['--global'] && flags['--local']) {
+    throw new Error('--global and --local cannot be used together.');
+  }
+  return flags;
+}
 
 async function main() {
   const args = process.argv.slice(2);
@@ -663,26 +729,18 @@ async function main() {
 
   printBanner();
 
-  let flagAgent = null;
-  let flagSkill = null;
-  let flagScope = null;
-  let flagDest = null;
-  let flagSymlink = args.includes('--symlink');
-
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a === '--agent' && args[i + 1]) {
-      flagAgent = args[++i].toLowerCase();
-    } else if (a === '--skill' && args[i + 1]) {
-      flagSkill = args[++i];
-    } else if (a === '--dest' && args[i + 1]) {
-      flagDest = args[++i];
-    } else if (a === '--global') {
-      flagScope = 'global';
-    } else if (a === '--local') {
-      flagScope = 'local';
-    }
+  let flags;
+  try {
+    flags = parseArgs(args);
+  } catch (err) {
+    console.error(style.red(`✗ ${err.message} Nothing was installed; run with --help to see the options.`));
+    process.exit(1);
   }
+  const flagAgent = flags['--agent'] ? flags['--agent'].toLowerCase() : null;
+  const flagSkill = flags['--skill'];
+  const flagDest = flags['--dest'];
+  const flagSymlink = !!flags['--symlink'];
+  const flagScope = flags['--global'] ? 'global' : flags['--local'] ? 'local' : null;
 
   // 1. SELECT SKILLS
   let selectedSkills = [];
@@ -690,21 +748,23 @@ async function main() {
   const figmaToSpec = availableSkills.find((s) => s.name === 'figma-to-spec');
   const figmaNodeBuilder = availableSkills.find((s) => s.name === 'figma-node-builder');
 
+  // 'all' and 'sdd' are presets; any other value is a single skill name.
+  const skillsFor = (value) =>
+    value === 'all'
+      ? availableSkills
+      : value === 'sdd' || value === 'suite'
+        ? [figmaExtractor, figmaToSpec, figmaNodeBuilder].filter(Boolean)
+        : availableSkills.filter((s) => s.name === value);
+
   if (flagSkill) {
-    const lower = flagSkill.toLowerCase();
-    if (lower === 'all') {
-      selectedSkills = availableSkills;
-    } else if (lower === 'sdd' || lower === 'suite') {
-      selectedSkills = [figmaExtractor, figmaToSpec, figmaNodeBuilder].filter(Boolean);
-    } else {
-      const names = flagSkill.split(',').map((x) => x.trim().toLowerCase());
-      selectedSkills = availableSkills.filter((s) => names.includes(s.name.toLowerCase()));
-      if (selectedSkills.length === 0) {
-        console.error(style.yellow(`⚠ No matching skills found for "${flagSkill}".`));
-        console.log(`Available skills: ${availableSkills.map((s) => s.name).join(', ')}`);
-        process.exit(1);
-      }
+    const names = flagSkill.toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
+    const unknown = names.filter((name) => skillsFor(name).length === 0);
+    if (names.length === 0 || unknown.length > 0) {
+      console.error(style.yellow(`⚠ No matching skills found for "${unknown.join(', ') || flagSkill}". Nothing was installed.`));
+      console.log(`Available skills: ${availableSkills.map((s) => s.name).join(', ')}, or the presets all, sdd`);
+      process.exit(1);
     }
+    selectedSkills = [...new Set(names.flatMap(skillsFor))];
   } else {
     const skillOptions = [
       {
@@ -742,14 +802,6 @@ async function main() {
         value: 'generate-meta-repo',
       },
     ];
-    // 'all' and 'sdd' are presets; any other value is a single skill name.
-    const skillsFor = (value) =>
-      value === 'all'
-        ? availableSkills
-        : value === 'sdd'
-          ? [figmaExtractor, figmaToSpec, figmaNodeBuilder].filter(Boolean)
-          : availableSkills.filter((s) => s.name === value);
-
     const chosenValue = await selectPrompt({
       title: 'Select skills to install:',
       items: skillOptions,
@@ -888,6 +940,7 @@ async function main() {
 
   // 3. EXECUTE INSTALLATION
   ui.step('Installing skills...');
+  let failures = 0;
   for (const dest of targetDestinations) {
     ui.item(`${style.dim('→')} Installing for ${style.bold(dest.name)} at ${style.dim(dest.path)}`);
     for (const skill of selectedSkills) {
@@ -896,6 +949,7 @@ async function main() {
         const detail = res.isCursorRule ? '(rule created)' : res.isSymlink ? '(symlinked)' : '(copied)';
         ui.item(`${style.green('✓')} ${style.bold(skill.name)} ${style.dim(detail)}`);
       } catch (err) {
+        failures++;
         ui.item(`${style.yellow('✗')} Failed to install ${skill.name}: ${err.message}`);
       }
     }
@@ -920,7 +974,12 @@ async function main() {
   }
   ui.bar();
 
-  ui.done('Done! Skills are installed and ready to use.');
+  if (failures > 0) {
+    const total = selectedSkills.length * targetDestinations.length;
+    console.error(style.red(`✗ ${failures} of ${total} installs failed; see the messages above.`));
+  } else {
+    ui.done('Done! Skills are installed and ready to use.');
+  }
 
   if (nonTTYInterface) {
     try {
@@ -930,7 +989,7 @@ async function main() {
   try {
     process.stdin.pause();
   } catch (_) {}
-  process.exit(0);
+  process.exit(failures > 0 ? 1 : 0);
 }
 
 if (require.main === module) {

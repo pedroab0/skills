@@ -2,7 +2,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { execSync } = require('child_process');
+const { execSync, spawnSync } = require('child_process');
 const {
   getAvailableSkills,
   getAgentConfigs,
@@ -440,8 +440,111 @@ try {
     'package.json bin should expose a single non-colliding "pedroab0-skills" entry',
   );
   console.log('  ✓ package.json bin: exposes single "pedroab0-skills" binary without shadowing "skills"');
+
+  // 18. A clone installed onto itself. Runs on a copy: the bug this guards against deletes the source.
+  const cloneDir = path.join(tmpDir, 'clone');
+  const cloneSkill = path.join(cloneDir, 'figma-to-code');
+  fs.mkdirSync(cloneDir);
+  fs.cpSync(path.resolve(__dirname, '..', 'bin'), path.join(cloneDir, 'bin'), { recursive: true });
+  fs.cpSync(path.resolve(__dirname, '..', 'figma-to-code'), cloneSkill, { recursive: true });
+  // Every home is a temp directory, so a regression can never reach the real one.
+  const sandboxHome = path.join(tmpDir, 'sandbox-home');
+  fs.mkdirSync(path.join(sandboxHome, '.claude'), { recursive: true });
+  const sandboxEnv = { ...process.env, HOME: sandboxHome, USERPROFILE: sandboxHome };
+  for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'KIRO_HOME', 'XDG_CONFIG_HOME', 'OPENCODE_CONFIG_DIR']) {
+    delete sandboxEnv[key];
+  }
+  const runClone = (cliArgs, options = {}) =>
+    spawnSync(process.execPath, [path.join(cloneDir, 'bin', 'cli.js'), ...cliArgs], {
+      cwd: cloneDir,
+      env: sandboxEnv,
+      input: '',
+      encoding: 'utf8',
+      ...options,
+    });
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  const linkedSkills = path.join(tmpDir, 'linked-skills');
+  fs.symlinkSync(cloneDir, linkedSkills, linkType);
+  const cursorOnClone = path.join(tmpDir, 'cursor-on-clone');
+  fs.mkdirSync(path.join(cursorOnClone, '.cursor'), { recursive: true });
+  fs.symlinkSync(cloneDir, path.join(cursorOnClone, '.cursor', 'skills'), linkType);
+  for (const [label, cliArgs, options] of [
+    ['--dest .', ['--skill', 'all', '--dest', '.']],
+    ['--dest . --symlink', ['--skill', 'all', '--dest', '.', '--symlink']],
+    ['--dest inside the skill', ['--skill', 'all', '--dest', './figma-to-code/scripts']],
+    ['--dest symlinked to the clone', ['--skill', 'all', '--dest', linkedSkills]],
+    ['Cursor skills symlinked to the clone', ['--skill', 'all', '--agent', 'cursor'], { cwd: cursorOnClone }],
+  ]) {
+    const res = runClone(cliArgs, options);
+    assert.ok(fs.existsSync(path.join(cloneSkill, 'SKILL.md')), `${label}: the source skill must survive`);
+    assert.ok(fs.lstatSync(cloneSkill).isDirectory(), `${label}: the source must not become a symlink`);
+    assert.strictEqual(res.status, 1, `${label}: must exit 1`);
+    assert.ok(!res.stdout.includes('Done!'), `${label}: must not report success`);
+  }
+  // The clone sits inside the folder the skill would replace
+  const outerDir = path.join(tmpDir, 'outer');
+  const nestedClone = path.join(outerDir, 'figma-to-code', 'clone');
+  fs.cpSync(cloneDir, nestedClone, { recursive: true });
+  const nested = spawnSync(process.execPath, [path.join(nestedClone, 'bin', 'cli.js'), '--skill', 'all', '--dest', outerDir], { env: sandboxEnv, encoding: 'utf8' });
+  assert.strictEqual(nested.status, 1);
+  assert.ok(fs.existsSync(path.join(nestedClone, 'figma-to-code', 'SKILL.md')), 'a clone inside the target must survive');
+  console.log('  ✓ self-install: refuses to overwrite the source, directly or through a symlink');
+
+  // 19. Reinstalling over a previous symlink replaces only the link
+  const relinkDest = path.join(tmpDir, 'relink');
+  assert.strictEqual(runClone(['--skill', 'all', '--dest', relinkDest, '--symlink']).status, 0);
+  assert.strictEqual(runClone(['--skill', 'all', '--dest', relinkDest]).status, 0);
+  assert.ok(fs.lstatSync(path.join(relinkDest, 'figma-to-code')).isDirectory());
+  assert.ok(fs.existsSync(path.join(cloneSkill, 'SKILL.md')));
+  assert.deepStrictEqual(fs.readdirSync(relinkDest), ['figma-to-code'], 'no temporary directory may be left behind');
+  // A copy that fails keeps the previous install
+  assert.throws(() => installSkill({ name: 'figma-to-code', path: path.join(tmpDir, 'missing-source') }, relinkDest));
+  assert.ok(fs.existsSync(path.join(relinkDest, 'figma-to-code', 'SKILL.md')), 'previous install must survive a failed copy');
+  assert.deepStrictEqual(fs.readdirSync(relinkDest), ['figma-to-code']);
+  console.log('  ✓ reinstall: replaces a symlink safely and keeps the previous install when the copy fails');
+
+  // 20. Anything the installer does not understand installs nothing
+  for (const cliArgs of [
+    ['--agent=nope', '--skill', 'all'],
+    ['--agnet', 'claude', '--skill', 'all'],
+    ['--skill', 'all', '--dest', '--global'],
+    ['--skill', 'all', '--agent'],
+    ['--skill', 'all', '--agent', 'claude', '--global', '--local'],
+    ['--skill', 'figma-to-code,typo', '--agent', 'claude'],
+  ]) {
+    const res = runClone(cliArgs);
+    assert.strictEqual(res.status, 1, `"${cliArgs.join(' ')}" must exit 1, got ${res.status}`);
+    assert.deepStrictEqual(fs.readdirSync(path.join(sandboxHome, '.claude')), [], `"${cliArgs.join(' ')}" must install nothing`);
+  }
+  assert.strictEqual(runClone(['--skill', 'all'], { input: 'nonsense\n' }).status, 1, 'an unknown answer must not pick the default');
+  assert.deepStrictEqual(fs.readdirSync(path.join(sandboxHome, '.claude')), []);
+
+  // Without input to answer the prompts, the defaults apply: every skill, every detected agent
+  const defaultsHome = path.join(tmpDir, 'defaults-home');
+  fs.mkdirSync(path.join(defaultsHome, '.claude'), { recursive: true });
+  assert.strictEqual(runClone([], { env: { ...sandboxEnv, HOME: defaultsHome, USERPROFILE: defaultsHome } }).status, 0);
+  assert.ok(fs.existsSync(path.join(defaultsHome, '.claude', 'skills', 'figma-to-code', 'SKILL.md')));
+  assert.deepStrictEqual(fs.readdirSync(defaultsHome), ['.claude'], 'agents that are not detected must be left alone');
+
+  // --flag=value works, and presets can be mixed with names
+  const inlineDest = path.join(tmpDir, 'inline');
+  execSync(`node ./bin/cli.js --skill=sdd,figma-to-code "--dest=${inlineDest}"`, { cwd: path.resolve(__dirname, '..'), encoding: 'utf8' });
+  assert.deepStrictEqual(fs.readdirSync(inlineDest).sort(), ['figma-extractor', 'figma-node-builder', 'figma-to-code', 'figma-to-spec']);
+  assert.strictEqual(runClone(['--agent=claude', '--skill=all']).status, 0);
+  assert.deepStrictEqual(fs.readdirSync(sandboxHome), ['.claude'], '--agent=claude must install for Claude only');
+  assert.ok(fs.existsSync(path.join(sandboxHome, '.claude', 'skills', 'figma-to-code', 'SKILL.md')));
+  console.log('  ✓ arguments: rejects unknown flags, missing values, unknown skills and unknown answers');
+
+  // 21. A failed install is reported as a failure
+  const blockedDest = path.join(tmpDir, 'blocked');
+  fs.writeFileSync(blockedDest, 'a file, not a directory');
+  const blocked = runClone(['--skill', 'all', '--dest', blockedDest]);
+  assert.strictEqual(blocked.status, 1);
+  assert.ok(!blocked.stdout.includes('Done!'));
+  assert.ok(blocked.stderr.includes('1 of 1 installs failed'));
+  console.log('  ✓ failures: a failed install exits 1 without "Done!"');
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
 
-console.log('\nResults: 20/20 CLI tests passed.\n');
+console.log('\nResults: 24/24 CLI tests passed.\n');
