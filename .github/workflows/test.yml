@@ -6,16 +6,23 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Node.js ${{ matrix.node-version }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
 
+    defaults:
+      run:
+        shell: bash
+
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-latest, macos-latest ]
-        node-version: [ 18.x, 20.x, 22.x, 24.x ]
+        os: [ ubuntu-latest, macos-latest, windows-latest ]
+        node-version: [ 16.x, 18.x, 20.x, 22.x, 24.x ]
 
     steps:
       - name: Checkout repository
@@ -28,6 +35,9 @@ jobs:
 
       - name: Run Full Test Suite
         run: npm test
+
+      - name: Check Package Contents & Size
+        run: npm run pack:check
 
       - name: Verify CLI Commands & Flags
         run: |
