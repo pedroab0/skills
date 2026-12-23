@@ -535,7 +535,23 @@ try {
   assert.ok(fs.existsSync(path.join(sandboxHome, '.claude', 'skills', 'figma-to-code', 'SKILL.md')));
   console.log('  ✓ arguments: rejects unknown flags, missing values, unknown skills and unknown answers');
 
-  // 21. A failed install is reported as a failure
+  // 21. Installed inside a project with "type": "module" (every Vite app), the scripts must still run
+  const esmProject = path.join(tmpDir, 'esm-project');
+  fs.mkdirSync(esmProject);
+  fs.writeFileSync(path.join(esmProject, 'package.json'), '{ "type": "module" }');
+  const cliPath = path.resolve(__dirname, '..', 'bin', 'cli.js');
+  assert.strictEqual(spawnSync(process.execPath, [cliPath, '--agent', 'claude', '--local', '--skill', 'all'], { cwd: esmProject, env: sandboxEnv }).status, 0);
+  const installedSkills = path.join(esmProject, '.claude', 'skills');
+  for (const skill of fs.readdirSync(installedSkills)) {
+    const scripts = path.join(installedSkills, skill, 'scripts');
+    for (const name of fs.readdirSync(scripts).filter((f) => f.endsWith('.js'))) {
+      const res = spawnSync(process.execPath, [path.join(scripts, name), '--help'], { cwd: esmProject, encoding: 'utf8' });
+      assert.strictEqual(res.status, 0, `${skill}/scripts/${name} must run in an ES module project: ${res.stderr}`);
+    }
+  }
+  console.log('  ✓ ES module projects: every installed script runs');
+
+  // 22. A failed install is reported as a failure
   const blockedDest = path.join(tmpDir, 'blocked');
   fs.writeFileSync(blockedDest, 'a file, not a directory');
   const blocked = runClone(['--skill', 'all', '--dest', blockedDest]);
@@ -547,4 +563,4 @@ try {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
 
-console.log('\nResults: 24/24 CLI tests passed.\n');
+console.log('\nResults: 25/25 CLI tests passed.\n');
