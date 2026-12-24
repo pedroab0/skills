@@ -15,9 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Layer positions**: The Figma plugin and the fetcher (all three copies) now export `bounds.x` and `bounds.y`, the offset inside the parent, for layers that auto-layout does not place, and `layoutPositioning: "ABSOLUTE"`. The plugin needs an update in Figma for this; older exports still work, with a warning.
 - **`figma-to-code --tree`**: Prints the design as a compact tree, one line per layer in visual order. The skill now uses it instead of the JSON, which is about 6 times larger.
 
+- **Design details**: The Figma plugin and the fetcher (all three copies) now export gradient stops and direction, which layers fill or hug, one border width per side, dashed borders, the gradient, outline and opacity of vectors, shadow spread, text case, decoration, truncation, links and mixed styles inside a text. The tree prints gradients as ready CSS. The plugin needs an update in Figma for this.
+- **Design tokens**: The plugin now exports the names of the Figma variables in use, as its README promised. Both sources also export the names of color, text and effect styles, which need no paid Figma plan.
 
 ### Changed
 - **npm package size**: The limit is now 200 kB instead of 150 kB. Each skill ships its own copy of the scripts so that it works alone.
+- **Border format in REST specs**: `strokes` is now a list with one entry per paint, as the plugin already wrote it. Older specs still work.
 - **Spec inspector (`figma-node-builder`)**: `inspect_spec.js` now prints that same tree, with every text, size, color and component, so the agent no longer reads the JSON as well. It replaces the terminal, `--markdown` and `--json` reports.
 - **Node.js support**: The minimum is now Node.js 22. Versions 22, 24 and 26 are tested on Linux, macOS and Windows; 16, 18 and 20 are no longer supported. New meta-repo workspaces run their CI on Node 24.
 - **Installer (`bin/cli.js`)**: Unknown flags, missing values, unknown skill names and unknown answers to a prompt now stop with exit code 1 and install nothing. `--flag=value` and presets inside lists (`--skill sdd,generate-meta-repo`) now work.
@@ -25,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Meta-repo templates (`generate-meta-repo`)**: `bootstrap.mjs` validates the manifest first, and moves existing clones to their pinned `ref`. `check-manifest.mjs` rejects a user or token in HTTPS remotes, and paths or refs that git or the shell could read as something else. Batch Makefile targets now fail when a repository fails. Existing workspaces keep their old copies: re-run `copy_templates.js --force` (it overwrites customized scripts) and update the `Makefile` to get these fixes.
 
 ### Fixed
+- **`--shallow-instances`**: It deleted the copy inside instances when no prop carried it. That copy is now in `texts`, and a selected instance is no longer emptied.
+- **Shadows in plugin exports**: Every shadow came out opaque.
 - **Figma plugin**: Text layers whose font Figma only reports by text segment are now read that way, instead of losing the font family.
 - **Spec inspector**: Borders extracted through the REST API were missing from its output.
 - **Installer**: Installing onto a clone of this repository deleted the skill source. It is now refused, copies are staged before they replace anything, and a failed install exits 1.

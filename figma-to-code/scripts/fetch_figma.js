@@ -478,9 +478,21 @@ function resolveVariableToken(varAliasOrId, varMap) {
   return varMap[varId]?.name || undefined;
 }
 
-function simplifyFills(fills, boundVars, varMap) {
+const round3 = (v) => Math.round(v * 1000) / 1000;
+
+// One token for the four sides, or one name (or number) per side when they differ.
+function sidesToken(aliases, values, varMap) {
+  const tokens = aliases.map((alias) => resolveVariableToken(alias, varMap));
+  if (!tokens.some(Boolean)) return undefined;
+  if (tokens.every((t) => t === tokens[0])) return tokens[0];
+  return tokens.map((t, i) => t || round3(values[i] || 0)).join(' ');
+}
+
+// styleToken is the name of the layer's color style. It only identifies a paint that is alone.
+function simplifyFills(fills, boundVars, varMap, styleToken) {
   if (!Array.isArray(fills) || fills.length === 0) return undefined;
   const boundFills = Array.isArray(boundVars?.fills) ? boundVars.fills : [];
+  const visibleCount = fills.filter((f) => f.visible !== false).length;
   const results = [];
 
   for (let i = 0; i < fills.length; i++) {
@@ -490,12 +502,20 @@ function simplifyFills(fills, boundVars, varMap) {
     const res = { type: fill.type };
     if (fill.type === 'SOLID' && fill.color) {
       res.color = formatRgba(fill.color, fill.opacity);
-    }
-    if (fill.opacity !== undefined && fill.opacity !== 1) {
-      res.opacity = fill.opacity;
+    } else if (String(fill.type).startsWith('GRADIENT_')) {
+      if (fill.gradientHandlePositions) res.handles = fill.gradientHandlePositions.map((h) => [round3(h.x), round3(h.y)]);
+      res.stops = (fill.gradientStops || []).map((stop) => {
+        const token = resolveVariableToken(stop.boundVariables?.color, varMap);
+        return { position: round3(stop.position), color: formatRgba(stop.color, fill.opacity), ...(token && { token }) };
+      });
+    } else {
+      // The API calls "STRETCH" what Figma shows as Crop.
+      if (fill.scaleMode) res.scaleMode = fill.scaleMode === 'STRETCH' ? 'CROP' : fill.scaleMode;
+      if (fill.opacity !== undefined && fill.opacity !== 1) res.opacity = round3(fill.opacity);
     }
 
-    const token = resolveVariableToken(boundFills[i], varMap);
+    const token =
+      resolveVariableToken(fill.boundVariables?.color || boundFills[i], varMap) || (visibleCount === 1 ? styleToken : undefined);
     if (token) res.token = token;
 
     results.push(res);
@@ -504,27 +524,67 @@ function simplifyFills(fills, boundVars, varMap) {
   return results.length > 0 ? results : undefined;
 }
 
-function simplifyStrokes(strokes, strokeWeight, strokeAlign, boundVars, varMap) {
-  if (!Array.isArray(strokes) || strokes.length === 0) return undefined;
-  const boundStrokes = Array.isArray(boundVars?.strokes) ? boundVars.strokes : [];
-  const colors = [];
+function simplifyStrokes(node, varMap, styleToken) {
+  const bound = node.boundVariables || {};
+  const paints = simplifyFills(node.strokes, { fills: bound.strokes }, varMap, styleToken);
+  if (!paints) return undefined;
 
-  for (let i = 0; i < strokes.length; i++) {
-    const s = strokes[i];
-    if (s.visible === false) continue;
-    const col = s.color ? formatRgba(s.color, s.opacity) : s.type;
-    const token = resolveVariableToken(boundStrokes[i], varMap);
-    colors.push(token ? { color: col, token } : col);
+  const border = {};
+  const sides = ['top', 'right', 'bottom', 'left'];
+  const each = node.individualStrokeWeights;
+  const weights = each && sides.map((side) => each[side] || 0);
+  if (weights && weights.some((w) => w !== weights[0])) border.weights = weights;
+  else if (node.strokeWeight !== undefined) border.weight = node.strokeWeight;
+  const boundSides = bound.individualStrokeWeights || {};
+  const weightToken =
+    resolveVariableToken(bound.strokeWeight, varMap) || sidesToken(sides.map((side) => boundSides[side]), weights || [], varMap);
+  if (weightToken) border.weightToken = weightToken;
+  if (node.strokeAlign) border.align = node.strokeAlign;
+  if (node.strokeDashes && node.strokeDashes.length > 0) border.dashed = true;
+  return paints.map((paint) => ({ ...paint, ...border }));
+}
+
+// The color of a vector: its fill or, for an outline icon, its stroke.
+function solidPaint(node, varMap, styleName) {
+  const paints = simplifyFills(node.fills, node.boundVariables, varMap, styleName('fill', node)) || [];
+  const strokes = simplifyFills(node.strokes, { fills: node.boundVariables?.strokes }, varMap, styleName('stroke', node)) || [];
+  return paints.find((p) => p.type === 'SOLID') || strokes.find((p) => p.type === 'SOLID') || null;
+}
+
+function simplifyTextStyle(style, token) {
+  const typo = {};
+  if (style.fontFamily) typo.fontFamily = style.fontFamily;
+  if (style.italic) typo.fontStyle = 'Italic';
+  if (style.fontSize) typo.fontSize = style.fontSize;
+  if (style.fontWeight) typo.fontWeight = style.fontWeight;
+  if (style.lineHeightPx) typo.lineHeightPx = Math.round(style.lineHeightPx);
+  if (style.letterSpacing) typo.letterSpacing = style.letterSpacing;
+  if (style.textCase && style.textCase !== 'ORIGINAL') typo.textCase = style.textCase;
+  if (style.textDecoration && style.textDecoration !== 'NONE') typo.textDecoration = style.textDecoration;
+  if (style.hyperlink && style.hyperlink.url) typo.link = style.hyperlink.url;
+  if (token) typo.token = token;
+  return typo;
+}
+
+// Splits a text where its style changes. The API gives one style ID per character, and leaves out the last zeros.
+function textSegments(node, varMap, styleName) {
+  const ids = node.characterStyleOverrides || [];
+  const table = node.styleOverrideTable || {};
+  const text = node.characters || '';
+  const segments = [];
+  for (let start = 0; start < text.length; ) {
+    const id = ids[start] || 0;
+    let end = start + 1;
+    while (end < text.length && (ids[end] || 0) === id) end++;
+    const override = table[id] || {};
+    const fills = override.fills
+      ? simplifyFills(override.fills, {}, varMap)
+      : simplifyFills(node.fills, node.boundVariables, varMap, styleName('fill'));
+    const typography = simplifyTextStyle({ ...node.style, ...override }, id ? undefined : styleName('text'));
+    segments.push({ characters: text.slice(start, end), typography, ...(fills && { fills }) });
+    start = end;
   }
-
-  if (colors.length === 0) return undefined;
-
-  const res = { weight: strokeWeight, align: strokeAlign, colors };
-
-  const strokeWeightToken = resolveVariableToken(boundVars?.strokeWeight, varMap);
-  if (strokeWeightToken) res.strokeWeightToken = strokeWeightToken;
-
-  return res;
+  return segments.length > 1 ? segments : undefined;
 }
 
 // -----------------------------------------------------------------------------
@@ -624,7 +684,7 @@ function subtreeHasNoInstances(node, maxNodes = 400) {
   return walk(node, true);
 }
 
-function analyzeVectorSubtree(node, varMap, maxNodes = 600) {
+function analyzeVectorSubtree(node, varMap, styleName, maxNodes = 600) {
   let visited = 0;
   let vectorPrimitiveCount = 0;
   let shapeCount = 0;
@@ -637,7 +697,7 @@ function analyzeVectorSubtree(node, varMap, maxNodes = 600) {
   // Preserve Auto-Layout wrapper frames with their own styling (e.g., Icon Badge) unless explicitly exported as SVG
   if (rootType === 'FRAME' && !hasSvgExport && node.layoutMode && node.layoutMode !== 'NONE') {
     const ownFills = simplifyFills(node.fills, node.boundVariables || {}, varMap);
-    const ownStrokes = simplifyStrokes(node.strokes, node.strokeWeight, node.strokeAlign, node.boundVariables || {}, varMap);
+    const ownStrokes = simplifyStrokes(node, varMap);
     if (ownFills || ownStrokes || node.cornerRadius) {
       return { isPure: false, primaryFill: null };
     }
@@ -650,19 +710,7 @@ function analyzeVectorSubtree(node, varMap, maxNodes = 600) {
     if (!isRoot && (t === 'INSTANCE' || t === 'COMPONENT' || t === 'COMPONENT_SET')) return false;
     if (nodeHasImageFill(curr)) return false;
 
-    if (!primaryFill) {
-      const fills = simplifyFills(curr.fills, curr.boundVariables || {}, varMap);
-      const solidFill = fills && fills.find((f) => f.type === 'SOLID' && f.color);
-      if (solidFill) {
-        primaryFill = solidFill;
-      } else {
-        const strokes = simplifyStrokes(curr.strokes, curr.strokeWeight, curr.strokeAlign, curr.boundVariables || {}, varMap);
-        if (strokes && strokes.colors && strokes.colors[0]) {
-          const c0 = strokes.colors[0];
-          primaryFill = typeof c0 === 'object' ? { type: 'SOLID', ...c0 } : { type: 'SOLID', color: c0 };
-        }
-      }
-    }
+    if (!primaryFill) primaryFill = solidPaint(curr, varMap, styleName);
 
     if (VECTOR_PRIMITIVE_TYPES.has(t)) {
       vectorPrimitiveCount++;
@@ -735,14 +783,15 @@ function analyzeMaskedImageSubtree(node) {
   const kids = Array.isArray(node.children) ? node.children.filter((c) => c && c.visible !== false) : [];
   if (kids.length === 0 || kids.length > 20) return null;
 
-  let foundImageFill = false;
+  let foundImageFill = null;
   let hasMaskOrClip = false;
 
   function scan(curr) {
     const ct = curr.type || '';
     if (ct === 'TEXT' || ct === 'INSTANCE' || ct === 'COMPONENT') return false;
     if (curr.isMask === true) hasMaskOrClip = true;
-    if (nodeHasImageFill(curr)) foundImageFill = true;
+    const image = (simplifyFills(curr.fills) || []).find((f) => f.type === 'IMAGE');
+    if (image) foundImageFill = image;
 
     const sub = Array.isArray(curr.children) ? curr.children.filter((c) => c && c.visible !== false) : [];
     for (const s of sub) {
@@ -755,13 +804,23 @@ function analyzeMaskedImageSubtree(node) {
   if (!hasMaskOrClip && !/mask|image|img|photo|avatar|banner|thumb/i.test(String(node.name || ''))) {
     return null;
   }
-  return true;
+  return foundImageFill;
+}
+
+function visibleTexts(node) {
+  if (node.type === 'TEXT') return node.characters && !isRawAssetString(node.characters) ? [node.characters] : [];
+  return (node.children || []).filter((c) => c && c.visible !== false).flatMap(visibleTexts);
 }
 
 function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = null) {
   if (!node || typeof node !== 'object') return node;
 
-  const { varMap, components, componentSets } = context;
+  const { varMap, components, componentSets, styles } = context;
+  // Name of the color, text or effect style applied to a layer. The API uses both "fill" and "fills" as keys.
+  const styleName = (kind, target = node) => {
+    const ids = target.styles || {};
+    return styles?.[ids[kind] || ids[`${kind}s`]]?.name;
+  };
   const cleanName = cleanLayerName(node.name, 'Node');
   const bound = node.boundVariables || {};
   const bounds = node.absoluteBoundingBox
@@ -777,6 +836,8 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
     bounds.y = Math.round(node.absoluteBoundingBox.y - _parent.absoluteBoundingBox.y);
   }
 
+  const opacity = node.opacity !== undefined && node.opacity < 0.999 ? Math.round(node.opacity * 100) / 100 : undefined;
+
   // 1. Leaf Vector Primitives (VECTOR, BOOLEAN_OPERATION, STAR, LINE, POLYGON)
   if (VECTOR_PRIMITIVE_TYPES.has(node.type)) {
     const vecNode = { name: cleanName, type: 'VECTOR' };
@@ -784,16 +845,11 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
     if (node.visible === false) vecNode.visible = false;
     if (isAbsolute) vecNode.layoutPositioning = 'ABSOLUTE';
     if (bounds) vecNode.bounds = bounds;
-    const fills = simplifyFills(node.fills, bound, varMap);
-    if (fills) {
-      vecNode.fills = fills;
-    } else {
-      const strokes = simplifyStrokes(node.strokes, node.strokeWeight, node.strokeAlign, bound, varMap);
-      if (strokes && strokes.colors && strokes.colors[0]) {
-        const c0 = strokes.colors[0];
-        vecNode.fills = [typeof c0 === 'object' ? { type: 'SOLID', ...c0 } : { type: 'SOLID', color: c0 }];
-      }
-    }
+    if (opacity !== undefined) vecNode.opacity = opacity;
+    const fills = simplifyFills(node.fills, bound, varMap, styleName('fill'));
+    if (fills) vecNode.fills = fills;
+    const strokes = simplifyStrokes(node, varMap, styleName('stroke'));
+    if (strokes) vecNode.strokes = strokes;
     if (options.svgIds && node.id) vecNode.svg = node.id;
     return vecNode;
   }
@@ -809,6 +865,7 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
 
   if (node.visible === false) pruned.visible = false;
   if (isAbsolute) pruned.layoutPositioning = 'ABSOLUTE';
+  if (opacity !== undefined) pruned.opacity = opacity;
 
   // Component Instance & Master Resolution
   if (node.type === 'INSTANCE') {
@@ -827,11 +884,6 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
     const props = normalizeComponentProps(node.componentProperties);
     if (props) pruned.props = props;
 
-    // Shallow instances: skip internal rendering sub-layers if requested
-    if (options.shallowInstances) {
-      if (bounds) pruned.bounds = bounds;
-      return pruned;
-    }
   } else if (node.type === 'COMPONENT' || node.type === 'COMPONENT_SET') {
     const props = normalizeComponentProps(node.componentProperties);
     if (props) pruned.props = props;
@@ -839,14 +891,14 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
 
   // 2. Collapse Pure SVG / Icon / Vector Graphic Containers
   if (_depth > 0 || node.type === 'GROUP' || node.type === 'INSTANCE') {
-    const vecCheck = analyzeVectorSubtree(node, varMap);
+    const vecCheck = analyzeVectorSubtree(node, varMap, styleName);
     if (vecCheck.isPure) {
       if (node.type !== 'INSTANCE' && node.type !== 'COMPONENT') {
         pruned.type = 'VECTOR';
         pruned.isSvg = true;
       }
       if (bounds) pruned.bounds = bounds;
-      const ownFills = simplifyFills(node.fills, bound, varMap);
+      const ownFills = simplifyFills(node.fills, bound, varMap, styleName('fill'));
       if (ownFills) {
         pruned.fills = ownFills;
       } else if (vecCheck.primaryFill) {
@@ -857,10 +909,20 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
     }
   }
 
-  // 3. Collapse Masked Image Groups
-  if (_depth > 0 && analyzeMaskedImageSubtree(node)) {
+  // Shallow instances: skip the layers inside, but keep the copy that no prop carries. The selected layer itself stays whole.
+  if (node.type === 'INSTANCE' && options.shallowInstances && _depth > 0) {
     if (bounds) pruned.bounds = bounds;
-    pruned.fills = [{ type: 'IMAGE' }];
+    const known = Object.values(pruned.props || {});
+    const texts = visibleTexts(node).filter((text) => !known.includes(text));
+    if (texts.length > 0) pruned.texts = texts;
+    return pruned;
+  }
+
+  // 3. Collapse Masked Image Groups
+  const maskedImage = _depth > 0 && analyzeMaskedImageSubtree(node);
+  if (maskedImage) {
+    if (bounds) pruned.bounds = bounds;
+    pruned.fills = [maskedImage];
     if (node.cornerRadius) pruned.cornerRadius = node.cornerRadius;
     return pruned;
   }
@@ -888,13 +950,19 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
         bottom: node.paddingBottom ?? 0,
         left: node.paddingLeft ?? 0,
       };
-      const padToken =
-        resolveVariableToken(bound.paddingTop, varMap) ||
-        resolveVariableToken(bound.paddingLeft, varMap);
+      const sides = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'];
+      const padToken = sidesToken(sides.map((side) => bound[side]), sides.map((side) => node[side]), varMap);
       if (padToken) pruned.paddingToken = padToken;
     }
 
-    if (node.layoutWrap && node.layoutWrap !== 'NO_WRAP') pruned.layoutWrap = node.layoutWrap;
+    if (node.layoutWrap && node.layoutWrap !== 'NO_WRAP') {
+      pruned.layoutWrap = node.layoutWrap;
+      if (node.counterAxisSpacing) pruned.counterAxisSpacing = round3(node.counterAxisSpacing);
+    }
+  }
+
+  for (const key of ['layoutSizingHorizontal', 'layoutSizingVertical']) {
+    if (node[key] === 'FILL' || node[key] === 'HUG') pruned[key] = node[key];
   }
 
   if (node.layoutGrow) pruned.layoutGrow = node.layoutGrow;
@@ -911,20 +979,22 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
   if (node.maxHeight) pruned.maxHeight = node.maxHeight;
 
   // Styling: Fills, Strokes, Borders, Corners
-  const fills = simplifyFills(node.fills, bound, varMap);
+  const fills = simplifyFills(node.fills, bound, varMap, styleName('fill'));
   if (fills) pruned.fills = fills;
 
-  const strokes = simplifyStrokes(node.strokes, node.strokeWeight, node.strokeAlign, bound, varMap);
+  const strokes = simplifyStrokes(node, varMap, styleName('stroke'));
   if (strokes) pruned.strokes = strokes;
 
   if (node.cornerRadius) {
     pruned.cornerRadius = node.cornerRadius;
-    const radiusToken = resolveVariableToken(bound.cornerRadius, varMap);
-    if (radiusToken) pruned.cornerRadiusToken = radiusToken;
   } else if (Array.isArray(node.rectangleCornerRadii) && node.rectangleCornerRadii.some((r) => r > 0)) {
     pruned.cornerRadii = node.rectangleCornerRadii;
   }
-  if (node.opacity !== undefined && node.opacity !== 1) pruned.opacity = node.opacity;
+  const corners = ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'];
+  const radiusToken =
+    resolveVariableToken(bound.cornerRadius, varMap) ||
+    sidesToken(corners.map((corner) => bound[corner]), node.rectangleCornerRadii || [], varMap);
+  if (radiusToken) pruned.cornerRadiusToken = radiusToken;
 
   // Effects (Drop Shadows, Layer Blurs)
   if (Array.isArray(node.effects) && node.effects.length > 0) {
@@ -933,9 +1003,11 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
       pruned.effects = visibleEffects.map((e) => ({
         type: e.type,
         radius: e.radius,
+        ...(e.spread && { spread: round3(e.spread) }),
         color: e.color ? formatRgba(e.color) : undefined,
         offset: e.offset,
       }));
+      if (styleName('effect')) pruned.effectToken = styleName('effect');
     }
   }
 
@@ -943,22 +1015,20 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
   if (node.type === 'TEXT') {
     pruned.characters = isRawAssetString(node.characters) ? '[raw-asset-omitted]' : node.characters;
     if (node.style) {
-      const typo = {};
-      if (node.style.fontFamily) typo.fontFamily = node.style.fontFamily;
-      if (node.style.fontSize) typo.fontSize = node.style.fontSize;
-      if (node.style.fontWeight) typo.fontWeight = node.style.fontWeight;
-      if (node.style.lineHeightPx) typo.lineHeightPx = Math.round(node.style.lineHeightPx);
-      if (node.style.letterSpacing) typo.letterSpacing = node.style.letterSpacing;
+      const typo = simplifyTextStyle(node.style, styleName('text'));
       if (node.style.textAlignHorizontal && node.style.textAlignHorizontal !== 'LEFT') {
         typo.textAlignHorizontal = node.style.textAlignHorizontal;
       }
       if (node.style.textAlignVertical && node.style.textAlignVertical !== 'TOP') {
         typo.textAlignVertical = node.style.textAlignVertical;
       }
+      if (node.style.textTruncation === 'ENDING') typo.maxLines = node.style.maxLines || 1;
       if (Object.keys(typo).length > 0) {
         pruned.typography = typo;
       }
     }
+    const segments = textSegments(node, varMap, styleName);
+    if (segments) pruned.segments = segments;
   }
 
   // Recursively process children
@@ -1210,6 +1280,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
     varMap,
     components: parsed.components || {},
     componentSets: parsed.componentSets || {},
+    styles: parsed.styles || {},
   };
 
   if (nodeId && parsed.nodes) {
@@ -1225,6 +1296,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
     if (targetNode.componentSets) {
       context.componentSets = { ...context.componentSets, ...targetNode.componentSets };
     }
+    if (targetNode.styles) context.styles = { ...context.styles, ...targetNode.styles };
 
     if (options.raw) {
       const rawRes = {
@@ -1278,31 +1350,6 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
   }
   if (tokensUnavailable) res.tokensUnavailable = tokensUnavailable;
   return res;
-}
-
-async function saveFigmaSvgs(fileKey, svgs, headers, options = {}) {
-  const { parseTargets, writeSvgs } = require('./save_svgs.js');
-  const targets = parseTargets(svgs); // Fails before the API call when a target file is not usable
-  const ids = [...new Set(targets.map((t) => t.ref))];
-  const url = `https://api.figma.com/v1/images/${fileKey}?ids=${encodeURIComponent(ids.join(','))}&format=svg`;
-  const parsed = JSON.parse(await executeFigmaRequest(url, headers, fileKey, options));
-  if (parsed.err) throw new Error(`Figma Image API error: ${parsed.err}`);
-
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'figma-svg-'));
-  try {
-    const items = await Promise.all(
-      targets.map(async (target, i) => {
-        const imageUrl = parsed.images && parsed.images[target.ref];
-        if (!imageUrl) throw new Error(`Figma returned no SVG for "${target.ref}".`);
-        const tempPath = path.join(tempDir, `${i}.svg`);
-        await downloadBinaryFile(imageUrl, tempPath);
-        return { ...target, text: fs.readFileSync(tempPath, 'utf8') };
-      }),
-    );
-    return writeSvgs(items);
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  }
 }
 
 async function fetchFigmaImage(fileKey, nodeId, headers, targetPath, options = {}) {
@@ -1473,6 +1520,61 @@ Examples:
   node fetch_figma.js "https://www.figma.com/design/1KP9pVQ1ptZzHa3Gcpr6ta/App?node-id=4023-474" -i
   node fetch_figma.js "https://www.figma.com/design/1KP9pVQ1ptZzHa3Gcpr6ta/App" --tokens
 `);
+}
+
+async function saveFigmaSvgs(fileKey, svgs, headers, options = {}) {
+  const { parseTargets, writeSvgs } = require('./save_svgs.js');
+  const targets = parseTargets(svgs); // Fails before the API call when a target file is not usable
+  const ids = [...new Set(targets.map((t) => t.ref))];
+  const url = `https://api.figma.com/v1/images/${fileKey}?ids=${encodeURIComponent(ids.join(','))}&format=svg`;
+  const parsed = JSON.parse(await executeFigmaRequest(url, headers, fileKey, options));
+  if (parsed.err) throw new Error(`Figma Image API error: ${parsed.err}`);
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'figma-svg-'));
+  try {
+    const items = await Promise.all(
+      targets.map(async (target, i) => {
+        const imageUrl = parsed.images && parsed.images[target.ref];
+        if (!imageUrl) throw new Error(`Figma returned no SVG for "${target.ref}".`);
+        const tempPath = path.join(tempDir, `${i}.svg`);
+        await downloadBinaryFile(imageUrl, tempPath);
+        return { ...target, text: fs.readFileSync(tempPath, 'utf8') };
+      }),
+    );
+    return writeSvgs(items);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+async function fetchFigmaImage(fileKey, nodeId, headers, targetPath, options = {}) {
+  const scale = options.scale || 2;
+  const format = options.format || 'png';
+  const url = `https://api.figma.com/v1/images/${fileKey}?ids=${encodeURIComponent(nodeId)}&scale=${scale}&format=${format}`;
+
+  const rawData = await executeFigmaRequest(url, headers, fileKey, options);
+  const parsed = JSON.parse(rawData);
+
+  if (parsed.err) {
+    throw new Error(`Figma Image API error: ${parsed.err}`);
+  }
+
+  const imageUrl = parsed.images ? parsed.images[nodeId] : null;
+  if (!imageUrl) {
+    throw new Error(`No rendered image returned for node ID "${nodeId}".`);
+  }
+
+  const resolvedPath = path.resolve(
+    targetPath || `./.specs/figma_${fileKey}_${nodeId.replace(/:/g, '_')}.${format}`,
+  );
+
+  await downloadBinaryFile(imageUrl, resolvedPath);
+  return {
+    path: resolvedPath,
+    format,
+    scale,
+    remoteUrl: imageUrl,
+  };
 }
 
 // -----------------------------------------------------------------------------

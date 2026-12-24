@@ -13,13 +13,15 @@ const { pruneFigmaNode } = require(path.join(ROOT, 'figma-extractor', 'scripts',
 const { formatTree } = require(path.join(ROOT, 'figma-node-builder', 'scripts', 'inspect_spec.js'));
 const MIXED = Symbol('figma.mixed');
 
-async function exportWithPlugin(node) {
+async function exportWithPlugin(node, names = {}) {
   const messages = [];
   const figma = {
     showUI() {},
     on() {},
     currentPage: { selection: [node] },
     ui: { postMessage: (m) => messages.push(m) },
+    variables: { getVariableByIdAsync: async (id) => (names[id] ? { name: names[id] } : null) },
+    getStyleByIdAsync: async (id) => (names[id] ? { name: names[id] } : null),
   };
   const code = fs.readFileSync(path.join(ROOT, 'figma-extractor', 'figma-plugin', 'code.js'), 'utf8');
   vm.runInNewContext(code, { figma, __html__: '', console: { ...console, warn() {} } });
@@ -76,6 +78,78 @@ const layers = () => ({
 
   assert.strictEqual(formatTree(plugin).replace(/ \| svg \S+/g, ''), formatTree(rest));
   console.log('  ✓ the plugin and the REST extractor produce the same tree');
+
+  // Everything else a design carries, in the shape of each API: the plugin's typings and the REST schema.
+  const black = { r: 0, g: 0, b: 0 };
+  const blue = { r: 0, g: 0, b: 1 };
+  const alias = (id) => ({ type: 'VARIABLE_ALIAS', id });
+  const names = { 'VariableID:1': 'color/brand', 'VariableID:2': 'space/4', 'VariableID:3': 'space/2', 'VariableID:4': 'radius/lg', 'S:1': 'Heading/H1', 'S:2': 'color/text', 'S:3': 'shadow/md' };
+  const sides = { paddingTop: 8, paddingRight: 16, paddingBottom: 8, paddingLeft: 16 };
+  const shared = {
+    type: 'FRAME', name: 'Card', ...box(0, 0, 200, 100), layoutMode: 'HORIZONTAL', layoutWrap: 'WRAP', itemSpacing: 8, counterAxisSpacing: 12, ...sides,
+    layoutSizingHorizontal: 'FILL', layoutSizingVertical: 'HUG', layoutGrow: 1, maxWidth: 400, strokeAlign: 'INSIDE', cornerRadius: 12,
+    effects: [{ type: 'DROP_SHADOW', color: { ...black, a: 0.25 }, offset: { x: 0, y: 4 }, radius: 8, spread: 2, visible: true }],
+  };
+  const boundVariables = {
+    itemSpacing: alias('VariableID:3'), paddingTop: alias('VariableID:3'), paddingBottom: alias('VariableID:3'), paddingLeft: alias('VariableID:2'),
+    topLeftRadius: alias('VariableID:4'), topRightRadius: alias('VariableID:4'), bottomLeftRadius: alias('VariableID:4'), bottomRightRadius: alias('VariableID:4'),
+  };
+  const bound = (color, id) => ({ type: 'SOLID', color, boundVariables: { color: alias(id) } });
+  const stops = [{ position: 0, color: { ...black, a: 1 } }, { position: 1, color: { ...blue, a: 0.5 }, boundVariables: { color: alias('VariableID:1') } }];
+  const photo = { type: 'RECTANGLE', name: 'Photo', ...box(0, 0, 50, 50) };
+  const glow = { type: 'RECTANGLE', name: 'Glow', ...box(0, 0, 80, 40) };
+  const area = { type: 'VECTOR', name: 'Area', ...box(0, 0, 80, 40), strokes: [], strokeWeight: 1 };
+  const grid = { type: 'VECTOR', name: 'Grid', ...box(0, 0, 80, 1), fills: [], strokes: [{ type: 'SOLID', color: black }], strokeWeight: 1, strokeAlign: 'CENTER', opacity: 0.2 };
+  const logo = { type: 'GROUP', name: 'Logo', ...box(0, 0, 20, 20), opacity: 0.5, children: [{ type: 'VECTOR', name: 'Path', ...box(0, 0, 20, 20), fills: [{ type: 'SOLID', color: blue }] }] };
+  const texts = { type: 'TEXT', name: 'Terms', characters: 'I accept the terms', ...box(0, 0, 100, 20) };
+
+  const { spec: richPlugin } = await exportWithPlugin({
+    ...shared, id: '1:2', boundVariables, fills: [{ type: 'GRADIENT_LINEAR', opacity: 0.5, gradientTransform: [[0, 1, 0], [-1, 0, 1]], gradientStops: stops }],
+    strokes: [bound(blue, 'VariableID:1')], strokeWeight: MIXED, strokeTopWeight: 0, strokeRightWeight: 0, strokeBottomWeight: 1, strokeLeftWeight: 0, dashPattern: [4, 4],
+    effectStyleId: 'S:3', exportAsync: async () => new Uint8Array(),
+    children: [
+      { ...photo, fills: [{ type: 'IMAGE', scaleMode: 'CROP', opacity: 0.4 }] },
+      { ...glow, fills: [{ type: 'GRADIENT_RADIAL', gradientTransform: [[0, 1, 0], [-1, 0, 1]], gradientStops: stops }] },
+      { ...area, fills: [{ type: 'GRADIENT_LINEAR', gradientTransform: [[0, 1, 0], [-1, 0, 1]], gradientStops: stops }] }, grid, logo,
+      { ...texts, fills: MIXED, fillStyleId: MIXED, textStyleId: 'S:1', fontName: MIXED, fontSize: 14, fontWeight: MIXED, textCase: 'UPPER', textDecoration: MIXED, hyperlink: MIXED,
+        lineHeight: { unit: 'PIXELS', value: 20 }, letterSpacing: { unit: 'PERCENT', value: 0 }, textTruncation: 'ENDING', maxLines: 2,
+        getRangeFills: () => [{ type: 'SOLID', color: black }], getRangeFillStyleId: () => 'S:2', getRangeFontName: () => ({ family: 'Inter', style: 'Regular' }), getRangeFontWeight: () => 400,
+        getStyledTextSegments: () => [
+          { characters: 'I accept the ', fontName: { family: 'Inter', style: 'Regular' }, fontSize: 14, fontWeight: 400, lineHeight: { unit: 'PIXELS', value: 20 }, textCase: 'UPPER', textStyleId: 'S:1', fills: [{ type: 'SOLID', color: black }], fillStyleId: 'S:2', hyperlink: null },
+          { characters: 'terms', fontName: { family: 'Inter', style: 'Bold' }, fontSize: 14, fontWeight: 700, lineHeight: { unit: 'PIXELS', value: 20 }, textCase: 'UPPER', textStyleId: '', textDecoration: 'UNDERLINE', fills: [bound(blue, 'VariableID:1')], fillStyleId: '', hyperlink: { type: 'URL', value: 'https://example.com/terms' } },
+        ] },
+    ],
+  }, names);
+  const style = { fontFamily: 'Inter', fontSize: 14, fontWeight: 400, lineHeightPx: 20, textCase: 'UPPER' };
+  const richRest = pruneFigmaNode(
+    {
+      ...shared, boundVariables, fills: [{ type: 'GRADIENT_LINEAR', opacity: 0.5, gradientHandlePositions: [{ x: 0.5, y: 0 }, { x: 0.5, y: 1 }, { x: 0, y: 0 }], gradientStops: stops }],
+      strokes: [bound(blue, 'VariableID:1')], strokeWeight: 1, individualStrokeWeights: { top: 0, right: 0, bottom: 1, left: 0 }, strokeDashes: [4, 4], styles: { effect: 'S:3' },
+      children: [
+        { ...photo, fills: [{ type: 'IMAGE', scaleMode: 'STRETCH', opacity: 0.4 }] },
+        { ...glow, fills: [{ type: 'GRADIENT_RADIAL', gradientHandlePositions: [{ x: 0.5, y: 0.5 }, { x: 0.5, y: 1 }, { x: 0, y: 0.5 }], gradientStops: stops }] },
+        { ...area, fills: [{ type: 'GRADIENT_LINEAR', gradientHandlePositions: [{ x: 0.5, y: 0 }, { x: 0.5, y: 1 }, { x: 0, y: 0 }], gradientStops: stops }] }, grid, logo,
+        { ...texts, fills: [{ type: 'SOLID', color: black }], styles: { text: 'S:1', fill: 'S:2' }, style: { ...style, textTruncation: 'ENDING', maxLines: 2 }, characterStyleOverrides: [...Array(13).fill(0), ...Array(5).fill(7)],
+          styleOverrideTable: { 7: { fontWeight: 700, textDecoration: 'UNDERLINE', hyperlink: { type: 'URL', url: 'https://example.com/terms' }, fills: [bound(blue, 'VariableID:1')] } } },
+      ],
+    },
+    { varMap: Object.fromEntries(Object.entries(names).map(([id, name]) => [id, { name }])), styles: Object.fromEntries(Object.entries(names).map(([id, name]) => [id, { name }])) },
+  );
+  const expected = [
+    'FRAME Card 200x100 | row | wrap | gap space/2=8 | row-gap 12 | pad space/2 16 space/2 space/4=8 16 8 16 | w-fill | h-hug | maxWidth 400' +
+      ' | fill linear-gradient(180deg, rgba(0, 0, 0, 0.5) 0%, color/brand=rgba(0, 0, 255, 0.25) 100%) | stroke 0 0 1 0 dashed INSIDE color/brand=#0000FF' +
+      ' | r radius/lg=12 | fx shadow/md=DROP_SHADOW 0 4 blur 8 spread 2 rgba(0, 0, 0, 0.25)',
+    '  RECTANGLE Photo 50x50 | fill IMAGE:CROP opacity 0.4',
+    '  RECTANGLE Glow 80x40 | fill radial-gradient(40px 20px at 40px 20px, #000000 0%, color/brand=rgba(0, 0, 255, 0.5) 100%)',
+    '  VECTOR Area 80x40 | fill linear-gradient(180deg, #000000 0%, color/brand=rgba(0, 0, 255, 0.5) 100%)',
+    '  VECTOR Grid 80x1 | stroke 1 CENTER #000000 | opacity 0.2',
+    '  VECTOR Logo 20x20 | fill #0000FF | opacity 0.5',
+    '  TEXT "I accept the terms" 100x20 | fill color/text=#000000 | Heading/H1=Inter 14/20 400 UPPER max-lines 2' +
+      ' | parts "I accept the " + "terms" Inter 14/20 700 UPPER UNDERLINE link https://example.com/terms color/brand=#0000FF',
+  ];
+  assert.deepStrictEqual(formatTree(richPlugin).replace(/ \| svg \S+/g, '').split('\n').slice(1), expected);
+  assert.deepStrictEqual(formatTree(richRest).split('\n').slice(1), expected);
+  console.log('  ✓ gradients, borders, tokens, styles, sizing, shadows and mixed text are the same from both sources');
 
   const icon = (variant, svg) => ({
     type: 'INSTANCE', name: 'Icons', ...box(0, 0, 24, 24), componentProperties: { Tipo: { value: variant } },

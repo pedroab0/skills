@@ -88,11 +88,14 @@ Follow the [Build rules](#build-rules), adapting syntax to the stack detected in
 | :--- | :--- |
 | `<Button> 153x50` + `{"size":"Large"}` | Component instance, its size and its props. |
 | `row` / `col`, `gap 8`, `pad 20 32 20 32` | Flex direction, gap, padding (top right bottom left). |
-| `justify`, `items`, `grow`, `stretch` | `justify-*`, `items-*`, `flex-1`, full cross size. |
+| `justify`, `items` | `justify-*`, `items-*`. |
+| `w-fill` (or `grow`, `stretch`), `h-hug` | Fills the parent, or follows its content. Do not hardcode that dimension. |
 | `no-layout`, then `@160,40` on its children | Offsets (x,y) inside that parent. Work out margins and gaps from offsets and sizes, and keep normal flow. Position absolutely only backgrounds and layers marked `absolute` or `on top`. |
-| `fill`, `stroke 1 INSIDE #00B37E`, `r 6`, `fx` | Background or text color, border, radius, shadow or blur. |
+| `fill`, `stroke 1 INSIDE #00B37E`, `r 6`, `fx` | Background or text color (gradients are ready CSS), border, radius, shadow or blur. Four numbers go top, right, bottom, left. |
 | `Roboto 16/26 700` | Family, size/line-height, weight. `font?`: the family is unknown, so use the project's. |
-| `colors/brand/primary=#1877F2` | Design token and its value. |
+| `parts "I accept " + "the terms" ... 700` | Text with mixed styles: each part, with its style when it differs. |
+| `texts "Total" "R$ 10"` | Copy inside a collapsed instance. |
+| `colors/brand/primary=#1877F2` | Design token or Figma style, and its value. |
 | `= same as above, differs: ...` | Repeated item: every text in order, each followed by what changed. Build it from a data array. |
 | `svg logo` | Vector that can be saved as an SVG (rule 4). |
 
