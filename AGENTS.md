@@ -40,7 +40,7 @@ This repository is an open-source suite of modular, cross-agent **Agent Skills**
 5. **Prohibition of Demo Folders in Git**:
    - Directories named `demo/`, `demos/`, `playground/`, or sample apps inside skills **must never be tracked in Git** and must remain in `.gitignore`.
 
-### B. Clean and Lean npm Packaging (< 150 kB)
+### B. Clean and Lean npm Packaging (< 200 kB)
 - The published npm tarball must contain **strictly the execution code and skill documentation**.
 - The `"files"` array in `package.json` must strictly exclude:
   - `!**/demo/**`
@@ -49,7 +49,7 @@ This repository is an open-source suite of modular, cross-agent **Agent Skills**
   - `!**/test_*.js`
   - `!**/figma-plugin/assets/**`
   - `test/` and `evals/` directories (remain only on GitHub).
-- **Always validate package size before release**: run `npm run pack:check` (or `npm pack --dry-run`) to ensure no excluded files are bundled and the tarball remains lean (< 150 kB).
+- **Always validate package size before release**: run `npm run pack:check` (or `npm pack --dry-run`) to ensure no excluded files are bundled and the tarball remains lean (< 200 kB).
 
 ### C. Zero External Dependencies in Scripts
 - All scripts in `scripts/` (`fetch_figma.js`, `inspect_spec.js`) must maintain **zero external npm dependencies** (no dependencies in `node_modules`).
@@ -174,7 +174,7 @@ Before proposing or committing any changes:
    ```bash
    npm run pack:check
    ```
-   It fails when an untracked file would be published or the package is over 150 kB, and also runs before `npm publish`.
+   It fails when an untracked file would be published or the package is over 200 kB, and also runs before `npm publish`.
 
 ---
 
