@@ -1,35 +1,17 @@
 #!/usr/bin/env node
 
 /**
- * Spec Inspector CLI for figma-node-builder
+ * Compact design tree for Figma specs
  * https://github.com/pedroab0/skills
  *
- * Inspects extracted Figma node specifications (.specs/*.json) and generates
- * a compact, design-system-grounded report (layout, tokens, components, gaps)
- * without requiring the agent to load the entire JSON AST into context.
+ * Prints a spec (.specs/*.json, from fetch_figma.js or the Figma plugin) as one line per
+ * layer, in visual order, so the agent never has to load the JSON into context.
  *
- * Usage:
- *   node inspect_spec.js .specs/card.json
- *   node inspect_spec.js card [--markdown] [--json]
+ * Kept byte-identical in figma-node-builder and figma-to-code (test/test_skills.js).
  */
 
 const fs = require('fs');
 const path = require('path');
-
-// ANSI colors & styling
-const isColorSupported = !process.env.NO_COLOR && (process.stdout.isTTY || process.env.FORCE_COLOR);
-const style = {
-  bold: (t) => (isColorSupported ? `\x1b[1m${t}\x1b[0m` : t),
-  dim: (t) => (isColorSupported ? `\x1b[2m${t}\x1b[0m` : t),
-  green: (t) => (isColorSupported ? `\x1b[32m${t}\x1b[0m` : t),
-  cyan: (t) => (isColorSupported ? `\x1b[36m${t}\x1b[0m` : t),
-  yellow: (t) => (isColorSupported ? `\x1b[33m${t}\x1b[0m` : t),
-  magenta: (t) => (isColorSupported ? `\x1b[35m${t}\x1b[0m` : t),
-};
-
-// -----------------------------------------------------------------------------
-// Path & Encoding Resolution
-// -----------------------------------------------------------------------------
 
 function decodeTextBuffer(buf) {
   if (!Buffer.isBuffer(buf)) {
@@ -68,382 +50,167 @@ function resolveSpecPath(inputPath) {
 }
 
 // -----------------------------------------------------------------------------
-// AST Traversal & Analysis
+// Compact Tree
 // -----------------------------------------------------------------------------
 
-function inspectSpec(specData, specFilePath = '') {
-  // 1. Locate root node
-  let root = specData;
-  if (specData && specData.node) {
-    root = specData.node;
-  } else if (specData && specData.document) {
-    root = specData.document;
-  }
+const round = (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v);
+const tokenized = (value, token) => (token ? `${token}=${value}` : String(value));
+const describePaint = (p) =>
+  typeof p === 'string' ? p : tokenized(p.color || `${p.type}${p.scaleMode ? `:${p.scaleMode}` : ''}`, p.token);
+const kidsOf = (node) => (Array.isArray(node.children) ? node.children.filter(Boolean) : []);
+const hasAutoLayout = (node) => Boolean(node.layoutMode && node.layoutMode !== 'NONE');
+const componentName = (node) => (node.component && node.component.name) || node.name;
+const hasPosition = (node) => Boolean(node.bounds && typeof node.bounds.x === 'number');
 
-  const stats = {
-    totalNodes: 0,
-    maxDepth: 0,
-    typesCount: {},
-  };
-
-  const tokens = {
-    colors: new Map(), // token or hex -> count
-    spacing: new Map(), // token or value -> count
-    radii: new Map(), // token or value -> count
-    totalTokensFound: 0,
-  };
-
-  const instances = new Map(); // componentName -> Array<props>
-  const typography = {
-    fontFamilies: new Set(),
-    fontSizes: new Set(),
-    fontWeights: new Set(),
-    textSamples: [],
-    totalTextLayers: 0,
-  };
-
-  function addToken(type, nameOrValue, detail = '') {
-    if (!nameOrValue) return;
-    tokens.totalTokensFound++;
-    const key = String(nameOrValue);
-    const existing = tokens[type].get(key);
-    if (existing) {
-      existing.count++;
-    } else {
-      tokens[type].set(key, { count: 1, detail });
-    }
-  }
-
-  // Recursive AST traversal
-  function walk(node, depth = 1) {
-    if (!node || typeof node !== 'object') return;
-
-    stats.totalNodes++;
-    if (depth > stats.maxDepth) stats.maxDepth = depth;
-
-    const type = node.type || 'UNKNOWN';
-    stats.typesCount[type] = (stats.typesCount[type] || 0) + 1;
-
-    // Component Instances
-    if (type === 'INSTANCE' || (node.component && node.component.name)) {
-      const compName = (node.component && node.component.name) || node.name || 'Component';
-      const props = node.props || {};
-      if (!instances.has(compName)) {
-        instances.set(compName, []);
-      }
-      instances.get(compName).push(props);
-    }
-
-    // Layout Tokens
-    if (node.itemSpacingToken) {
-      addToken('spacing', node.itemSpacingToken, `${node.itemSpacing}px`);
-    }
-    if (node.paddingToken) {
-      addToken('spacing', node.paddingToken);
-    }
-    if (node.cornerRadiusToken) {
-      addToken('radii', node.cornerRadiusToken, `${node.cornerRadius}px`);
-    }
-
-    // Color Fills
-    if (Array.isArray(node.fills)) {
-      for (const fill of node.fills) {
-        if (fill.token) {
-          addToken('colors', fill.token, fill.color || '');
-        } else if (fill.color) {
-          addToken('colors', fill.color, 'raw hex');
-        }
-      }
-    }
-
-    // Strokes
-    if (Array.isArray(node.strokes)) {
-      for (const stroke of node.strokes) {
-        if (stroke.token) {
-          addToken('colors', stroke.token, stroke.color || '');
-        } else if (stroke.color) {
-          addToken('colors', stroke.color, 'raw hex');
-        }
-      }
-    }
-
-    // Typography & Text
-    if (type === 'TEXT') {
-      typography.totalTextLayers++;
-      if (node.characters && typography.textSamples.length < 5) {
-        const cleanText = node.characters.trim().replace(/\s+/g, ' ');
-        if (cleanText && !typography.textSamples.includes(cleanText)) {
-          typography.textSamples.push(cleanText.length > 40 ? cleanText.slice(0, 37) + '...' : cleanText);
-        }
-      }
-
-      const styleObj = node.style || node.typography || {};
-      if (styleObj.fontFamily) typography.fontFamilies.add(styleObj.fontFamily);
-      if (styleObj.fontSize) typography.fontSizes.add(Math.round(styleObj.fontSize));
-      if (styleObj.fontWeight) typography.fontWeights.add(styleObj.fontWeight);
-    }
-
-    // Traverse children
-    if (Array.isArray(node.children)) {
-      for (const child of node.children) {
-        walk(child, depth + 1);
-      }
-    }
-  }
-
-  walk(root, 1);
-
-  // Companion Preview Image Resolution
-  let companionImage = null;
-  if (specFilePath) {
-    const dir = path.dirname(specFilePath);
-    const baseName = path.basename(specFilePath, '.json');
-    const companionPngPath = path.join(dir, `${baseName}.png`);
-    const exists = fs.existsSync(companionPngPath);
-    companionImage = {
-      path: companionPngPath,
-      exists,
-    };
-  } else if (specData && specData.image && specData.image.path) {
-    companionImage = {
-      path: specData.image.path,
-      exists: fs.existsSync(specData.image.path),
-    };
-  }
-
-  // Extract Root Layout Info
-  const rootLayout = {
-    name: root.name || 'Root',
-    type: root.type || 'FRAME',
-    width: root.bounds ? root.bounds.width : null,
-    height: root.bounds ? root.bounds.height : null,
-    layoutMode: root.layoutMode || 'NONE',
-    itemSpacing: root.itemSpacing || 0,
-    itemSpacingToken: root.itemSpacingToken || null,
-    padding: root.padding || null,
-    paddingToken: root.paddingToken || null,
-    cornerRadius: root.cornerRadius || null,
-    cornerRadiusToken: root.cornerRadiusToken || null,
-  };
-
-  return {
-    specFilePath,
-    rootLayout,
-    stats,
-    tokens,
-    instances,
-    typography,
-    companionImage,
-  };
+function describeStrokes(strokes) {
+  // The plugin writes one entry per paint; fetch_figma.js writes { weight, align, colors }.
+  const list = Array.isArray(strokes)
+    ? strokes.map((s) => ({ weight: s.weight, align: s.align, paint: describePaint(s) }))
+    : (strokes.colors || []).map((c) => ({ weight: strokes.weight, align: strokes.align, paint: describePaint(c) }));
+  return list.map((s) => [round(s.weight), s.align, s.paint].filter((v) => v !== undefined).join(' ')).join(' + ');
 }
 
-// -----------------------------------------------------------------------------
-// Terminal Report Formatter
-// -----------------------------------------------------------------------------
-
-function formatTerminalReport(data) {
-  const lines = [];
-  const { rootLayout, tokens, instances, typography, companionImage, specFilePath } = data;
-
-  const fileSize = specFilePath && fs.existsSync(specFilePath)
-    ? `(${ (fs.statSync(specFilePath).size / 1024).toFixed(1) } KB)`
-    : '';
-
-  lines.push(`\n${style.bold(style.cyan('◆'))}  ${style.bold('Figma Spec Inspector')}`);
-  lines.push(`${style.dim('│')}  ${style.bold('Spec:')}    ${specFilePath || 'stdin'} ${style.dim(fileSize)}`);
-
-  if (companionImage) {
-    const status = companionImage.exists ? style.green('[Found]') : style.yellow('[Missing preview image]');
-    lines.push(`${style.dim('│')}  ${style.bold('Preview:')} ${companionImage.path} ${status}`);
+function describeTypography(t, bounds) {
+  const parts = [`${t.fontFamily || 'font?'} ${round(t.fontSize)}/${t.lineHeightPx || 'auto'} ${t.fontWeight || ''}`.trim()];
+  if (/italic/i.test(t.fontStyle || '')) parts.push('italic');
+  if (t.letterSpacing) parts.push(`ls ${round(t.letterSpacing)}`);
+  if (t.textAlignHorizontal && t.textAlignHorizontal !== 'LEFT') parts.push(t.textAlignHorizontal);
+  // Vertical alignment only shows when the box is taller than its line.
+  if (t.textAlignVertical && t.textAlignVertical !== 'TOP' && bounds && bounds.height > (t.lineHeightPx || t.fontSize) * 1.5) {
+    parts.push(`v-${t.textAlignVertical}`);
   }
-  lines.push(style.dim('│'));
-
-  // 1. Root Dimensions & Layout
-  lines.push(`${style.cyan('◇')}  ${style.bold('Root Dimensions & Layout:')}`);
-  lines.push(`${style.dim('│')}  • ${style.bold('Component:')} "${rootLayout.name}" ${style.dim(`(${rootLayout.type})`)}`);
-
-  const dimStr = rootLayout.width && rootLayout.height ? `${rootLayout.width} × ${rootLayout.height} px` : 'Fluid / Unspecified';
-  lines.push(`${style.dim('│')}  • ${style.bold('Dimensions:')} ${style.cyan(dimStr)}`);
-
-  let modeStr = 'Absolute / Static';
-  if (rootLayout.layoutMode === 'VERTICAL') modeStr = 'Vertical Flex (Column)';
-  else if (rootLayout.layoutMode === 'HORIZONTAL') modeStr = 'Horizontal Flex (Row)';
-  lines.push(`${style.dim('│')}  • ${style.bold('Layout Mode:')} ${modeStr}`);
-
-  if (rootLayout.padding) {
-    const p = rootLayout.padding;
-    const tokenStr = rootLayout.paddingToken ? ` ${style.cyan(`(${rootLayout.paddingToken})`)}` : '';
-    lines.push(`${style.dim('│')}  • ${style.bold('Padding:')} T:${p.top} R:${p.right} B:${p.bottom} L:${p.left} px${tokenStr}`);
-  }
-
-  if (rootLayout.itemSpacing) {
-    const tokenStr = rootLayout.itemSpacingToken ? ` ${style.cyan(`(${rootLayout.itemSpacingToken})`)}` : '';
-    lines.push(`${style.dim('│')}  • ${style.bold('Item Spacing (Gap):')} ${rootLayout.itemSpacing} px${tokenStr}`);
-  }
-
-  if (rootLayout.cornerRadius) {
-    const tokenStr = rootLayout.cornerRadiusToken ? ` ${style.cyan(`(${rootLayout.cornerRadiusToken})`)}` : '';
-    lines.push(`${style.dim('│')}  • ${style.bold('Corner Radius:')} ${rootLayout.cornerRadius} px${tokenStr}`);
-  }
-  lines.push(style.dim('│'));
-
-  // 2. Design Tokens Used
-  const colorCount = tokens.colors.size;
-  const spacingCount = tokens.spacing.size;
-  const radiiCount = tokens.radii.size;
-  const totalTokens = colorCount + spacingCount + radiiCount;
-
-  lines.push(`${style.cyan('◇')}  ${style.bold(`Design Tokens & Colors (${totalTokens} total):`)}`);
-  if (colorCount > 0) {
-    const colorItems = Array.from(tokens.colors.entries())
-      .slice(0, 5)
-      .map(([k, v]) => `${k}${v.detail && v.detail !== 'raw hex' ? ` (${v.detail})` : ''}`)
-      .join(', ');
-    const more = colorCount > 5 ? style.dim(` +${colorCount - 5} more`) : '';
-    lines.push(`${style.dim('│')}  • ${style.bold('Colors')} (${colorCount}): ${colorItems}${more}`);
-  }
-  if (spacingCount > 0) {
-    const spacingItems = Array.from(tokens.spacing.keys()).join(', ');
-    lines.push(`${style.dim('│')}  • ${style.bold('Spacing')} (${spacingCount}): ${spacingItems}`);
-  }
-  if (radiiCount > 0) {
-    const radiiItems = Array.from(tokens.radii.keys()).join(', ');
-    lines.push(`${style.dim('│')}  • ${style.bold('Radii')} (${radiiCount}): ${radiiItems}`);
-  }
-  if (totalTokens === 0) {
-    lines.push(`${style.dim('│')}  • ${style.dim('No bound tokens found (raw inline values used)')}`);
-  }
-  lines.push(style.dim('│'));
-
-  // 3. Component Instances
-  const instanceTotal = Array.from(instances.values()).reduce((acc, arr) => acc + arr.length, 0);
-  lines.push(`${style.cyan('◇')}  ${style.bold(`Component Instances (${instanceTotal} instance${instanceTotal === 1 ? '' : 's'} across ${instances.size} component${instances.size === 1 ? '' : 's'}):`)}`);
-
-  if (instances.size > 0) {
-    for (const [compName, usages] of instances.entries()) {
-      lines.push(`${style.dim('│')}  • ${style.bold(style.cyan(`<${compName} />`))} ${style.dim(`(${usages.length}x)`)}`);
-      // Display sample distinct prop shapes
-      const propSamples = usages.slice(0, 2);
-      for (const p of propSamples) {
-        const propKeys = Object.keys(p);
-        if (propKeys.length > 0) {
-          const formattedProps = propKeys
-            .map((k) => `${k}=${JSON.stringify(p[k])}`)
-            .join(' ');
-          lines.push(`${style.dim('│')}    ${style.dim('↳ Props:')} ${formattedProps}`);
-        }
-      }
-    }
-  } else {
-    lines.push(`${style.dim('│')}  • ${style.dim('None (atomic frame / layout without external component instances)')}`);
-  }
-  lines.push(style.dim('│'));
-
-  // 4. Component Gaps (Action Items for Host Codebase)
-  lines.push(`${style.cyan('◇')}  ${style.bold('Component Gaps & Codebase Checklist:')}`);
-  if (instances.size > 0) {
-    lines.push(`${style.dim('│')}  ${style.dim('Verify these primitives exist in your project before synthesizing:')}`);
-    for (const [compName, usages] of instances.entries()) {
-      lines.push(`${style.dim('│')}  [ ] ${style.bold(`<${compName} />`)} ${style.dim(`(used ${usages.length} time${usages.length === 1 ? '' : 's'})`)}`);
-    }
-  } else {
-    lines.push(`${style.dim('│')}  ${style.green('✓')} No external component dependencies required.`);
-  }
-  lines.push(style.dim('│'));
-
-  // 5. Typography & Text
-  if (typography.totalTextLayers > 0) {
-    lines.push(`${style.cyan('◇')}  ${style.bold(`Typography & Text (${typography.totalTextLayers} layer${typography.totalTextLayers === 1 ? '' : 's'}):`)}`);
-    const fonts = Array.from(typography.fontFamilies).join(', ') || 'Default';
-    const sizes = Array.from(typography.fontSizes).sort((a, b) => a - b).map((s) => `${s}px`).join(', ') || 'N/A';
-    const weights = Array.from(typography.fontWeights).sort().join(', ') || 'Regular';
-    lines.push(`${style.dim('│')}  • ${style.bold('Fonts:')} ${fonts} ${style.dim(`| Sizes: ${sizes} | Weights: ${weights}`)}`);
-
-    if (typography.textSamples.length > 0) {
-      lines.push(`${style.dim('│')}  • ${style.bold('Content Samples:')} ${typography.textSamples.map((s) => `"${s}"`).join(', ')}`);
-    }
-    lines.push(style.dim('│'));
-  }
-
-  lines.push(`${style.green('✔')}  ${style.bold('Inspection complete.')} ${style.dim(`Analyzed ${data.stats.totalNodes} nodes down to depth ${data.stats.maxDepth}.`)}`);
-  lines.push(`${style.dim('└')}  ${style.dim('Ready for Phase 3 (Grounded Synthesis) with figma-node-builder.')}\n`);
-
-  return lines.join('\n');
+  return parts.join(' ');
 }
 
-// -----------------------------------------------------------------------------
-// Markdown Report Formatter (For agent plans & artifacts)
-// -----------------------------------------------------------------------------
+// [key, text] pairs. The key says which property a repeated item changed or lost.
+function describeNode(node) {
+  const out = [];
+  const add = (key, text) => out.push([key, text]);
+  const b = node.bounds;
+  if (b) add('size', `${b.width}x${b.height}`);
+  if (hasPosition(node)) add('position', `@${b.x},${b.y}`);
+  if (node.layoutPositioning === 'ABSOLUTE') add('absolute', 'absolute');
+  if (node.type === 'INSTANCE' && node.name !== componentName(node)) add('name', `name ${JSON.stringify(node.name)}`);
+  if (node.visible === false) add('hidden', 'hidden');
 
-function formatMarkdownReport(data) {
-  const { rootLayout, tokens, instances, typography, companionImage, specFilePath } = data;
+  if (hasAutoLayout(node)) add('layout', { VERTICAL: 'col', HORIZONTAL: 'row' }[node.layoutMode] || node.layoutMode);
+  else if (kidsOf(node).length) add('layout', 'no-layout');
+  if (node.layoutWrap === 'WRAP') add('wrap', 'wrap');
+  // With SPACE_BETWEEN the stored gap is whatever was left over, not a design value.
+  if (node.itemSpacing && node.primaryAxisAlignItems !== 'SPACE_BETWEEN') add('gap', `gap ${tokenized(round(node.itemSpacing), node.itemSpacingToken)}`);
+  if (node.padding) {
+    const p = node.padding;
+    add('pad', `pad ${tokenized([p.top, p.right, p.bottom, p.left].map(round).join(' '), node.paddingToken)}`);
+  }
+  if (node.primaryAxisAlignItems && node.primaryAxisAlignItems !== 'MIN') add('justify', `justify ${node.primaryAxisAlignItems}`);
+  if (node.counterAxisAlignItems && node.counterAxisAlignItems !== 'MIN') add('items', `items ${node.counterAxisAlignItems}`);
+  if (node.layoutGrow) add('grow', 'grow');
+  if (node.layoutAlign === 'STRETCH') add('stretch', 'stretch');
+  for (const key of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight']) {
+    if (node[key]) add(key, `${key} ${round(node[key])}`);
+  }
+
+  if (node.fills && node.fills.length) add('fill', `fill ${node.fills.map(describePaint).join(' + ')}`);
+  const strokes = node.strokes && describeStrokes(node.strokes);
+  if (strokes) add('stroke', `stroke ${strokes}`);
+  if (node.cornerRadius) add('radius', `r ${tokenized(round(node.cornerRadius), node.cornerRadiusToken)}`);
+  if (node.cornerRadii) add('radius', `r ${[].concat(node.cornerRadii).map(round).join(' ')}`);
+  if (node.opacity !== undefined) add('opacity', `opacity ${round(node.opacity)}`);
+  if (node.effects) {
+    const describe = (e) =>
+      [e.type, e.offset && `${round(e.offset.x)} ${round(e.offset.y)}`, e.radius && `blur ${round(e.radius)}`, e.color];
+    add('effects', `fx ${node.effects.map((e) => describe(e).filter(Boolean).join(' ')).join(' + ')}`);
+  }
+  const typography = node.typography || node.style;
+  if (node.type === 'TEXT' && typography) add('typography', describeTypography(typography, b));
+  if (node.props) add('props', JSON.stringify(node.props));
+  return out;
+}
+
+const label = (node) => {
+  if (node.type === 'TEXT') return `TEXT ${JSON.stringify(node.characters || '')}`;
+  return node.type === 'INSTANCE' ? `<${componentName(node)}>` : `${node.type} ${node.name}`;
+};
+
+// Two layers repeat when they have the same structure. Text layers are named after their content, so skip those names.
+const shapeOf = (node) =>
+  JSON.stringify([node.type, node.type === 'TEXT' ? '' : node.type === 'INSTANCE' ? componentName(node) : node.name, kidsOf(node).map(shapeOf)]);
+
+const flatten = (node) => [node, ...kidsOf(node).flatMap(flatten)];
+
+function describeDifferences(first, repeat) {
+  const base = flatten(first);
+  const out = [];
+  flatten(repeat).forEach((node, i) => {
+    const before = describeNode(base[i]);
+    const after = describeNode(node);
+    const isText = node.type === 'TEXT';
+    const changes = after
+      .filter(([key, text]) => !(isText && key === 'size') && !before.some(([k, t]) => k === key && t === text))
+      .map(([, text]) => text);
+    for (const [key] of before) if (!after.some(([k]) => k === key)) changes.push(`no ${key}`);
+    const head = isText ? JSON.stringify(node.characters || '') : i && changes.length ? label(node) : '';
+    if (head || changes.length) out.push([head, changes.join(' | ')].filter(Boolean).join(' '));
+  });
+  return out.join('; ') || 'nothing';
+}
+
+const overlaps = (a, b) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+// Figma lists layers back to front, which says nothing about where they are. Without auto-layout, sort by position.
+function inVisualOrder(parent) {
+  const painted = kidsOf(parent);
+  if (hasAutoLayout(parent) || !painted.every(hasPosition)) return painted.map((node) => ({ node }));
+  const sorted = painted.slice().sort((a, b) => a.bounds.y - b.bounds.y || a.bounds.x - b.bounds.x);
+  return sorted.map((node, i) => ({
+    node,
+    // Sorting moved it before a layer that it covers, such as a modal backdrop.
+    onTop: sorted.slice(i + 1).some((other) => painted.indexOf(other) < painted.indexOf(node) && overlaps(node.bounds, other.bounds)),
+  }));
+}
+
+function formatTree(specData, { specPath, previewPath } = {}) {
+  const root = specData.node || specData.document || specData;
   const lines = [];
+  let unordered = false;
 
-  const specName = path.basename(specFilePath || 'spec.json');
-  lines.push(`### 📐 Figma Spec Summary: \`${specName}\`\n`);
-
-  // Overview Table
-  lines.push(`| Metric | Specification |`);
-  lines.push(`| :--- | :--- |`);
-  lines.push(`| **Component Name** | \`${rootLayout.name}\` (${rootLayout.type}) |`);
-  const dimStr = rootLayout.width && rootLayout.height ? `${rootLayout.width}×${rootLayout.height}px` : 'Fluid';
-  lines.push(`| **Root Dimensions** | \`${dimStr}\` |`);
-
-  let modeStr = 'Absolute / Static';
-  if (rootLayout.layoutMode === 'VERTICAL') modeStr = 'Vertical Flex (Column)';
-  else if (rootLayout.layoutMode === 'HORIZONTAL') modeStr = 'Horizontal Flex (Row)';
-  lines.push(`| **Layout Mode** | ${modeStr} |`);
-
-  if (rootLayout.itemSpacing) {
-    const token = rootLayout.itemSpacingToken ? ` (\`${rootLayout.itemSpacingToken}\`)` : '';
-    lines.push(`| **Item Spacing (Gap)** | ${rootLayout.itemSpacing}px${token} |`);
-  }
-
-  if (companionImage) {
-    const status = companionImage.exists ? '✅ Available' : '⚠️ Missing';
-    lines.push(`| **Companion Image** | \`${path.basename(companionImage.path)}\` (${status}) |`);
-  }
-  lines.push('');
-
-  // Design Tokens
-  lines.push(`#### 🎨 Design Tokens & Styles`);
-  if (tokens.colors.size > 0) {
-    const colors = Array.from(tokens.colors.keys()).slice(0, 6).map((c) => `\`${c}\``).join(', ');
-    lines.push(`- **Colors**: ${colors}`);
-  }
-  if (tokens.spacing.size > 0) {
-    lines.push(`- **Spacing**: ${Array.from(tokens.spacing.keys()).map((s) => `\`${s}\``).join(', ')}`);
-  }
-  if (tokens.radii.size > 0) {
-    lines.push(`- **Radii**: ${Array.from(tokens.radii.keys()).map((r) => `\`${r}\``).join(', ')}`);
-  }
-  lines.push('');
-
-  // Component Checklist
-  lines.push(`#### 🧩 Sub-Component Checklist`);
-  if (instances.size > 0) {
-    lines.push(`| Component | Occurrences | Sample Props | Status |`);
-    lines.push(`| :--- | :--- | :--- | :--- |`);
-    for (const [compName, usages] of instances.entries()) {
-      const firstProps = usages[0] ? Object.keys(usages[0]).map((k) => `${k}=${JSON.stringify(usages[0][k])}`).join(' ') : 'none';
-      lines.push(`| \`<${compName} />\` | ${usages.length} | \`${firstProps.slice(0, 45)}\` | \`[ ] Verify in codebase\` |`);
+  function walk(node, depth, onTop) {
+    const details = describeNode(node).map(([, text]) => text);
+    const size = node.bounds ? ` ${details.shift()}` : '';
+    if (onTop) details.unshift('on top');
+    lines.push('  '.repeat(depth) + [label(node) + size, ...details].join(' | '));
+    const kids = inVisualOrder(node);
+    if (kids.length > 1 && !hasAutoLayout(node) && node.type !== 'DOCUMENT' && node.type !== 'CANVAS' && !kids.every((k) => hasPosition(k.node))) {
+      unordered = true;
     }
-  } else {
-    lines.push(`- No external component instances detected.`);
+    let shown = null;
+    for (const kid of kids) {
+      const shape = shapeOf(kid.node);
+      if (shown && shown.shape === shape && kidsOf(kid.node).length) {
+        lines.push(`${'  '.repeat(depth + 1)}= same as above, differs: ${kid.onTop ? 'on top; ' : ''}${describeDifferences(shown.node, kid.node)}`);
+      } else {
+        walk(kid.node, depth + 1, kid.onTop);
+        shown = { shape, node: kid.node };
+      }
+    }
   }
-  lines.push('');
+  walk(root, 0);
 
-  // Typography
-  if (typography.totalTextLayers > 0) {
-    lines.push(`#### 🔤 Typography`);
-    const fonts = Array.from(typography.fontFamilies).join(', ') || 'System default';
-    const sizes = Array.from(typography.fontSizes).sort((a, b) => a - b).map((s) => `${s}px`).join(', ');
-    lines.push(`- **Families**: ${fonts}`);
-    lines.push(`- **Font Sizes**: ${sizes}`);
-    lines.push('');
+  const head = [];
+  if (specPath) head.push(`# Spec: ${specPath}`);
+  if (previewPath) head.push(`# Preview: ${previewPath}`);
+  head.push(
+    '# One line per layer, top to bottom: TYPE name WxH | @x,y offset inside a parent without auto-layout | styles. <Name> is a component instance. token=value is a design token.',
+  );
+  if (specData.tokensUnavailable) head.push(`# WARNING: ${specData.tokensUnavailable}`);
+  if (specData.image && specData.image.error) head.push(`# WARNING: ${specData.image.error}`);
+  if (unordered) {
+    head.push(
+      '# WARNING: this spec has no positions, so layers under "no-layout" are in paint order (back to front), NOT top to bottom. Take their order from the preview image, or export the spec again with the current plugin or extractor.',
+    );
   }
-
-  return lines.join('\n');
+  return [...head, ...lines].join('\n');
 }
 
 // -----------------------------------------------------------------------------
@@ -452,24 +219,16 @@ function formatMarkdownReport(data) {
 
 function printUsage() {
   console.log(`
-Spec Inspector CLI - figma-node-builder
-Summarize extracted Figma node hierarchies without loading raw JSON into agent context.
+Prints a Figma spec as a compact tree: one line per layer, in visual order.
 
 Usage:
-  node inspect_spec.js <path-or-name> [options]
+  node inspect_spec.js <path-or-name>
 
 Arguments:
   <path-or-name>       Path to JSON spec (e.g. .specs/card.json) or shorthand (e.g. card)
 
 Options:
-  --markdown, -m       Output clean GitHub Flavored Markdown (for plans & walkthroughs)
-  --json, -j           Output structured JSON summary
   --help, -h           Show this help message
-
-Examples:
-  node inspect_spec.js .specs/card.json
-  node inspect_spec.js card
-  node inspect_spec.js card --markdown
 `);
 }
 
@@ -480,10 +239,7 @@ function main() {
     process.exit(0);
   }
 
-  const isMarkdown = args.includes('--markdown') || args.includes('-m');
-  const isJson = args.includes('--json') || args.includes('-j');
   const positional = args.filter((a) => !a.startsWith('-'));
-
   if (positional.length === 0) {
     console.error('Error: Missing spec file argument.');
     printUsage();
@@ -491,23 +247,16 @@ function main() {
   }
 
   try {
-    const resolvedPath = resolveSpecPath(positional[0]);
-    const rawContent = decodeTextBuffer(fs.readFileSync(resolvedPath));
-    const parsedData = JSON.parse(rawContent);
-
-    const inspection = inspectSpec(parsedData, resolvedPath);
-
-    if (isJson) {
-      console.log(JSON.stringify(inspection, (key, value) => {
-        if (value instanceof Set) return Array.from(value);
-        if (value instanceof Map) return Object.fromEntries(value);
-        return value;
-      }, 2));
-    } else if (isMarkdown) {
-      console.log(formatMarkdownReport(inspection));
-    } else {
-      console.log(formatTerminalReport(inspection));
-    }
+    const specPath = resolveSpecPath(positional[0]);
+    const spec = JSON.parse(decodeTextBuffer(fs.readFileSync(specPath)));
+    const preview = specPath.replace(/\.json$/i, '.png');
+    const relative = (file) => path.relative(process.cwd(), file) || file;
+    console.log(
+      formatTree(spec, {
+        specPath: relative(specPath),
+        previewPath: preview !== specPath && fs.existsSync(preview) ? relative(preview) : null,
+      }),
+    );
   } catch (err) {
     console.error(`\n✖ ${err.message}\n`);
     process.exit(1);
@@ -518,10 +267,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = {
-  decodeTextBuffer,
-  resolveSpecPath,
-  inspectSpec,
-  formatTerminalReport,
-  formatMarkdownReport,
-};
+module.exports = { decodeTextBuffer, resolveSpecPath, formatTree };

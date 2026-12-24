@@ -91,17 +91,12 @@ Because `figma-node-builder` inspects your project dynamically during Phase 1, i
 
 ## Spec Inspector CLI
 
-`figma-node-builder` includes a zero-dependency companion inspector tool to quickly analyze any specification file without loading raw JSON into agent context:
+`figma-node-builder` includes a zero-dependency inspector that prints a spec as a compact tree: one line per layer, in visual order, with every text, size, color, and component. Repeated items only list what changes. It is about 6 times smaller than the JSON, so the agent never has to load the spec itself.
 
 ```bash
-# Terminal report (dimensions, layout mode, tokens, components, checklist)
 node figma-node-builder/scripts/inspect_spec.js .specs/card.json
 # (or with shorthand name)
 node figma-node-builder/scripts/inspect_spec.js card
-
-# Output clean Markdown tables for implementation plans & walkthroughs
-node figma-node-builder/scripts/inspect_spec.js card --markdown
-
-# Output structured JSON
-node figma-node-builder/scripts/inspect_spec.js card --json
 ```
+
+Specs exported before layer positions were added still work, with a warning: layers without auto-layout are then listed in paint order. Export them again to get the visual order.

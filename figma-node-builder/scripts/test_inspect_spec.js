@@ -4,160 +4,153 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { execSync } = require('child_process');
-const {
-  decodeTextBuffer,
-  resolveSpecPath,
-  inspectSpec,
-  formatTerminalReport,
-  formatMarkdownReport,
-} = require('./inspect_spec.js');
+const { execFileSync, spawnSync } = require('child_process');
+const { decodeTextBuffer, resolveSpecPath, formatTree } = require('./inspect_spec.js');
 
 console.log('--- Running Spec Inspector Unit Tests ---');
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed++;
+  console.log(`  ✓ ${name}`);
+}
 
-// Mock Node AST tree
-const mockSpec = {
+const at = (x, y, width, height) => ({ x, y, width, height });
+const text = (characters, extra = {}) => ({ name: characters, type: 'TEXT', characters, ...extra });
+const tree = (spec) => formatTree(spec).split('\n').filter((l) => !l.startsWith('#'));
+const warnings = (spec) => formatTree(spec).split('\n').filter((l) => l.startsWith('# WARNING'));
+
+const card = {
   name: 'Product Card',
   type: 'FRAME',
   bounds: { width: 360, height: 480 },
   layoutMode: 'VERTICAL',
   itemSpacing: 16,
   itemSpacingToken: 'spacing/md',
-  padding: { top: 24, right: 24, bottom: 24, left: 24 },
+  padding: { top: 24, right: 20, bottom: 24, left: 20 },
   paddingToken: 'spacing/lg',
   cornerRadius: 12,
   cornerRadiusToken: 'radii/lg',
   fills: [{ type: 'SOLID', color: '#FFFFFF', token: 'color/surface' }],
   children: [
-    {
-      name: 'Badge Instance',
-      type: 'INSTANCE',
-      component: { name: 'Badge' },
-      props: { variant: 'success', label: 'In Stock' },
-    },
-    {
-      name: 'Title',
-      type: 'TEXT',
-      characters: 'Wireless Noise-Canceling Headphones',
-      style: {
-        fontFamily: 'Inter',
-        fontSize: 20,
-        fontWeight: 700,
-      },
-      fills: [{ type: 'SOLID', color: '#111827', token: 'color/text-primary' }],
-    },
-    {
-      name: 'Description',
-      type: 'TEXT',
-      characters: 'Premium audio experience with active noise cancellation.',
-      style: {
-        fontFamily: 'Inter',
-        fontSize: 14,
-        fontWeight: 400,
-      },
-    },
-    {
-      name: 'Action Button',
-      type: 'INSTANCE',
-      component: { name: 'Button' },
-      props: { variant: 'primary', size: 'md', hasIcon: true },
-    },
-    {
-      name: 'Secondary Button',
-      type: 'INSTANCE',
-      component: { name: 'Button' },
-      props: { variant: 'outline', size: 'md' },
-    },
+    text('Headphones', {
+      bounds: { width: 320, height: 28 },
+      typography: { fontFamily: 'Inter', fontSize: 20, fontWeight: 700, lineHeightPx: 28 },
+      fills: [{ type: 'SOLID', color: '#111827' }],
+    }),
+    { name: 'Buy', type: 'INSTANCE', component: { name: 'Button' }, props: { variant: 'primary', hasIcon: true } },
   ],
 };
 
-// 1. inspectSpec: dimensions and layout
-const report = inspectSpec(mockSpec, '/mock/.specs/card.json');
-assert.strictEqual(report.rootLayout.name, 'Product Card');
-assert.strictEqual(report.rootLayout.width, 360);
-assert.strictEqual(report.rootLayout.height, 480);
-assert.strictEqual(report.rootLayout.layoutMode, 'VERTICAL');
-assert.strictEqual(report.rootLayout.itemSpacing, 16);
-assert.strictEqual(report.rootLayout.itemSpacingToken, 'spacing/md');
-assert.strictEqual(report.rootLayout.paddingToken, 'spacing/lg');
-console.log('  ✓ inspectSpec: correctly extracts root dimensions and auto-layout metrics');
+test('prints layout, tokens, text, typography, components and props', () => {
+  assert.deepStrictEqual(tree(card), [
+    'FRAME Product Card 360x480 | col | gap spacing/md=16 | pad spacing/lg=24 20 24 20 | fill color/surface=#FFFFFF | r radii/lg=12',
+    '  TEXT "Headphones" 320x28 | fill #111827 | Inter 20/28 700',
+    '  <Button> | name "Buy" | {"variant":"primary","hasIcon":true}',
+  ]);
+  assert.deepStrictEqual(tree({ name: 'File', node: card }), tree(card));
+  assert.deepStrictEqual(warnings(card), []);
+});
 
-// 2. inspectSpec: tokens
-assert.ok(report.tokens.colors.has('color/surface'), 'Includes surface color token');
-assert.ok(report.tokens.colors.has('color/text-primary'), 'Includes text color token');
-assert.ok(report.tokens.spacing.has('spacing/md'), 'Includes spacing/md token');
-assert.ok(report.tokens.radii.has('radii/lg'), 'Includes radii/lg token');
-console.log('  ✓ inspectSpec: aggregates design tokens across colors, spacing, and radii');
+test('prints borders in the shape of both extractors', () => {
+  const box = { name: 'Box', type: 'FRAME', layoutMode: 'VERTICAL' };
+  const rest = { ...box, strokes: { weight: 1, align: 'INSIDE', colors: [{ color: '#D4D4D8', token: 'border/default' }, '#FF0000'] } };
+  const plugin = { ...box, strokes: [{ type: 'SOLID', color: '#D4D4D8', weight: 1, align: 'INSIDE' }] };
+  assert.match(tree(rest)[0], /stroke 1 INSIDE border\/default=#D4D4D8 \+ 1 INSIDE #FF0000$/);
+  assert.match(tree(plugin)[0], /stroke 1 INSIDE #D4D4D8$/);
+});
 
-// 3. inspectSpec: component instances & gaps
-assert.strictEqual(report.instances.size, 2, 'Detects 2 distinct components');
-assert.strictEqual(report.instances.get('Button').length, 2, 'Detects 2 Button instances');
-assert.strictEqual(report.instances.get('Badge').length, 1, 'Detects 1 Badge instance');
-assert.strictEqual(report.instances.get('Button')[0].variant, 'primary');
-assert.strictEqual(report.instances.get('Button')[1].variant, 'outline');
-console.log('  ✓ inspectSpec: aggregates component instances and variant prop shapes');
+test('lists layers without auto-layout in visual order, not paint order', () => {
+  const screen = {
+    name: 'Home', type: 'FRAME', bounds: { width: 1440, height: 900 },
+    children: [
+      { name: 'Table', type: 'FRAME', bounds: at(160, 409, 1120, 300) },
+      { name: 'Right', type: 'FRAME', bounds: at(700, 40, 100, 50) },
+      { name: 'Left', type: 'FRAME', bounds: at(160, 40, 100, 50) },
+    ],
+  };
+  assert.deepStrictEqual(tree(screen), [
+    'FRAME Home 1440x900 | no-layout',
+    '  FRAME Left 100x50 | @160,40',
+    '  FRAME Right 100x50 | @700,40',
+    '  FRAME Table 1120x300 | @160,409',
+  ]);
+  assert.deepStrictEqual(warnings(screen), []);
+});
 
-// 4. inspectSpec: typography
-assert.strictEqual(report.typography.totalTextLayers, 2);
-assert.ok(report.typography.fontFamilies.has('Inter'));
-assert.ok(report.typography.fontSizes.has(20));
-assert.ok(report.typography.fontSizes.has(14));
-assert.ok(report.typography.fontWeights.has(700));
-console.log('  ✓ inspectSpec: extracts font families, sizes, weights, and text samples');
+test('marks a layer that covers others when sorting moves it before them', () => {
+  const lines = tree({
+    name: 'Home', type: 'FRAME',
+    children: [
+      { name: 'Background', type: 'RECTANGLE', bounds: at(0, 0, 100, 100) },
+      { name: 'Content', type: 'FRAME', bounds: at(10, 10, 80, 80) },
+      { name: 'Backdrop', type: 'RECTANGLE', bounds: at(0, 5, 100, 95) },
+    ],
+  });
+  assert.match(lines[1], /Background/);
+  assert.match(lines[2], /Backdrop 100x95 \| on top/);
+  assert.ok(!lines[1].includes('on top') && !lines[3].includes('on top'));
+});
 
-// 5. formatTerminalReport & formatMarkdownReport
-const terminalText = formatTerminalReport(report);
-assert.ok(terminalText.includes('Product Card'));
-assert.ok(terminalText.includes('Vertical Flex (Column)'));
-assert.ok(terminalText.includes('<Button />'));
-assert.ok(terminalText.includes('<Badge />'));
-assert.ok(terminalText.includes('Component Gaps & Codebase Checklist'));
-console.log('  ✓ formatTerminalReport: formats clean box-drawing terminal report');
+test('warns when an old export has no positions, and keeps auto-layout order without a warning', () => {
+  const kids = [{ name: 'B', type: 'FRAME', bounds: { width: 1, height: 1 } }, { name: 'A', type: 'FRAME', bounds: { width: 1, height: 1 } }];
+  assert.strictEqual(warnings({ name: 'Home', type: 'FRAME', children: kids }).length, 1);
+  assert.match(warnings({ name: 'Home', type: 'FRAME', children: kids })[0], /no positions/);
+  const row = { name: 'Row', type: 'FRAME', layoutMode: 'HORIZONTAL', children: kids };
+  assert.deepStrictEqual(warnings(row), []);
+  assert.match(tree(row)[1], /FRAME B/);
+});
 
-const markdownText = formatMarkdownReport(report);
-assert.ok(markdownText.includes('### 📐 Figma Spec Summary: `card.json`'));
-assert.ok(markdownText.includes('`<Button />`'));
-assert.ok(markdownText.includes('`spacing/md`'));
-console.log('  ✓ formatMarkdownReport: formats Markdown table and component checklist');
+test('repeats only list every text plus what changed or disappeared', () => {
+  const row = (label, amount, color, extra = {}) => ({
+    name: 'Row', type: 'INSTANCE', component: { name: 'Row' }, cornerRadius: 5, ...extra,
+    children: [text(label, { fills: [{ type: 'SOLID', color: '#111111' }] }), text(amount, { fills: [{ type: 'SOLID', color }] })],
+  });
+  const { cornerRadius, ...square } = row('C', '3', '#00FF00');
+  const lines = tree({ name: 'List', type: 'FRAME', layoutMode: 'VERTICAL', children: [row('A', '1', '#00FF00'), row('B', '2', '#FF0000', { opacity: 0.5 }), square] });
+  assert.deepStrictEqual(lines.slice(4), [
+    '  = same as above, differs: opacity 0.5; "B"; "2" fill #FF0000',
+    '  = same as above, differs: no radius; "C"; "3"',
+  ]);
+});
 
-// 6. resolveSpecPath: resolution from disk
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-test-'));
+test('drops the leftover gap of SPACE_BETWEEN and flags an unknown font', () => {
+  assert.strictEqual(tree({ name: 'H', type: 'FRAME', layoutMode: 'HORIZONTAL', itemSpacing: 787, primaryAxisAlignItems: 'SPACE_BETWEEN' })[0], 'FRAME H | row | justify SPACE_BETWEEN');
+  assert.match(tree(text('x', { typography: { fontSize: 25.594, fontWeight: 700 } }))[0], /font\? 25\.59\/auto 700$/);
+});
+
+const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spec-test-')));
 try {
-  const specsSubdir = path.join(tmpDir, '.specs');
-  fs.mkdirSync(specsSubdir, { recursive: true });
-  const testFile = path.join(specsSubdir, 'product.json');
-  fs.writeFileSync(testFile, JSON.stringify(mockSpec), 'utf8');
+  const specs = path.join(tmpDir, '.specs');
+  fs.mkdirSync(specs, { recursive: true });
+  fs.writeFileSync(path.join(specs, 'product.json'), JSON.stringify(card), 'utf8');
+  fs.writeFileSync(path.join(specs, 'product.png'), 'png');
+  const cli = path.join(__dirname, 'inspect_spec.js');
 
-  // Direct path
-  assert.strictEqual(resolveSpecPath(testFile), testFile);
+  test('CLI: finds a spec by path or short name, and names its preview', () => {
+    for (const name of ['product', '.specs/product', '.specs/product.json']) {
+      const out = execFileSync(process.execPath, [cli, name], { cwd: tmpDir, encoding: 'utf8' });
+      assert.ok(out.startsWith(`# Spec: ${path.join('.specs', 'product.json')}\n# Preview: ${path.join('.specs', 'product.png')}\n`), out);
+      assert.ok(out.includes('FRAME Product Card'));
+    }
+    assert.strictEqual(resolveSpecPath(path.join(specs, 'product.json')), path.join(specs, 'product.json'));
+    const missing = spawnSync(process.execPath, [cli, 'nope'], { cwd: tmpDir, encoding: 'utf8' });
+    assert.strictEqual(missing.status, 1);
+    assert.match(missing.stderr, /Spec file not found/);
+  });
 
-  // Shorthand in cwd
-  const origCwd = process.cwd();
-  try {
-    process.chdir(tmpDir);
-    const expected = fs.realpathSync(path.resolve(specsSubdir, 'product.json'));
-    assert.strictEqual(fs.realpathSync(resolveSpecPath('product')), expected);
-    assert.strictEqual(fs.realpathSync(resolveSpecPath('.specs/product')), expected);
-    assert.strictEqual(fs.realpathSync(resolveSpecPath('.specs/product.json')), expected);
-    console.log('  ✓ resolveSpecPath: resolves direct files, shorthand names, and .specs/ subdirectories');
-  } finally {
-    process.chdir(origCwd);
-  }
-
-  // 7. decodeTextBuffer & CLI UTF-8 BOM / UTF-16LE BOM resilience (Windows PowerShell 5.1 & Notepad)
-  const utf8BomFile = path.join(specsSubdir, 'utf8bom.json');
-  fs.writeFileSync(utf8BomFile, '\uFEFF' + JSON.stringify(mockSpec), 'utf8');
-  const utf16BomFile = path.join(specsSubdir, 'utf16le.json');
-  const utf16Buf = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(JSON.stringify(mockSpec), 'utf16le')]);
-  fs.writeFileSync(utf16BomFile, utf16Buf);
-
-  assert.strictEqual(JSON.parse(decodeTextBuffer(fs.readFileSync(utf8BomFile))).name, 'Product Card');
-  assert.strictEqual(JSON.parse(decodeTextBuffer(fs.readFileSync(utf16BomFile))).name, 'Product Card');
-  const cliOut = execSync(`node "${path.join(__dirname, 'inspect_spec.js')}" "${utf16BomFile}" --markdown`, { encoding: 'utf8' });
-  assert.ok(cliOut.includes('Product Card'));
-  console.log('  ✓ decodeTextBuffer & CLI: parses UTF-8 BOM and UTF-16LE BOM specs cleanly');
+  test('CLI: reads UTF-8 BOM and UTF-16LE BOM specs (Windows PowerShell 5.1 and Notepad)', () => {
+    const utf8 = path.join(specs, 'utf8bom.json');
+    const utf16 = path.join(specs, 'utf16le.json');
+    fs.writeFileSync(utf8, '\uFEFF' + JSON.stringify(card), 'utf8');
+    fs.writeFileSync(utf16, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(JSON.stringify(card), 'utf16le')]));
+    for (const file of [utf8, utf16]) {
+      assert.strictEqual(JSON.parse(decodeTextBuffer(fs.readFileSync(file))).name, 'Product Card');
+      assert.ok(execFileSync(process.execPath, [cli, file], { encoding: 'utf8' }).includes('FRAME Product Card'));
+    }
+  });
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
 
-console.log('\nResults: 7/7 Spec Inspector tests passed.\n');
+console.log(`\nResults: ${passed}/${passed} Spec Inspector tests passed.\n`);

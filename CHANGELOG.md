@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Layer positions**: The Figma plugin and the fetcher (all three copies) now export `bounds.x` and `bounds.y`, the offset inside the parent, for layers that auto-layout does not place, and `layoutPositioning: "ABSOLUTE"`. The plugin needs an update in Figma for this; older exports still work, with a warning.
 
 ### Changed
+- **Spec inspector (`figma-node-builder`)**: `inspect_spec.js` now prints the spec as a compact tree, one line per layer in visual order, with every text, size, color and component, so the agent no longer reads the JSON as well. It replaces the terminal, `--markdown` and `--json` reports.
 - **Node.js support**: The minimum is now Node.js 22. Versions 22, 24 and 26 are tested on Linux, macOS and Windows; 16, 18 and 20 are no longer supported. New meta-repo workspaces run their CI on Node 24.
 - **Installer (`bin/cli.js`)**: Unknown flags, missing values, unknown skill names and unknown answers to a prompt now stop with exit code 1 and install nothing. `--flag=value` and presets inside lists (`--skill sdd,generate-meta-repo`) now work.
 - **Spec analyzer (`figma-to-spec`)**: `--output` no longer replaces an existing file unless `--force` is passed, and never replaces its own input.
@@ -20,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Figma plugin**: Text layers whose font Figma only reports by text segment are now read that way, instead of losing the font family.
+- **Spec inspector**: Borders extracted through the REST API were missing from its output.
 - **Installer**: Installing onto a clone of this repository deleted the skill source. It is now refused, copies are staged before they replace anything, and a failed install exits 1.
 - **Figma fetcher (all three copies)**: A connection cut mid-response exited 0 with no output. A rate limit on the variables request, or a failed image download, no longer discards the node tree or an existing preview. `--force -i` refreshes the preview in every skill, and `--force` no longer overwrites files that are not specs.
 - **ES module projects**: Skills installed inside a project whose `package.json` has `"type": "module"`, such as any Vite app, failed with `require is not defined`. Each `scripts/` folder now declares itself CommonJS.

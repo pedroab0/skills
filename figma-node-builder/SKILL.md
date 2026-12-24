@@ -32,19 +32,19 @@ Before writing code, ground the implementation in the existing project:
 
 ### Phase 2: Inspect the spec and map it to the codebase
 
-Run the inspector instead of reading the raw JSON into context (resolve `<skill-dir>` as described below):
+Print the spec as a compact tree (resolve `<skill-dir>` as described below; `--help` / `-h` shows the usage):
 
 ```bash
-node "<skill-dir>/scripts/inspect_spec.js" .specs/<name>.json --markdown
+node "<skill-dir>/scripts/inspect_spec.js" .specs/<name>.json
 ```
 
-Use `--json` instead of `--markdown` for a structured summary (or `--help` / `-h` for CLI options). Then:
+The tree holds every text, size, color and component of the spec, so **do not open the JSON as well**. [Reading the tree](#reading-the-tree) explains the notation. If it starts with a `WARNING`, act on it. Then:
 
-- **Component instances**: match each `INSTANCE` `component.name` against existing codebase components and note its `props`.
+- **Component instances**: match each `<Name>` against existing codebase components and note its props.
 - **Design tokens**: map each `token` (`colors/brand/primary`, `spacing/md`, `radii/lg`) to the project CSS variables or Tailwind classes.
 - **Gaps**: list sub-components and tokens that do not exist yet and must be created.
 
-Read specific parts of the raw spec only when the inspector summary is not enough. If a companion Markdown spec (`.specs/<name>-ui.spec.md` or `.specs/ui.spec.md` from `figma-to-spec`) also exists, read it for functional notes, copy context, and previously identified codebase gaps.
+If a companion Markdown spec (`.specs/<name>-ui.spec.md` or `.specs/ui.spec.md` from `figma-to-spec`) also exists, read it for functional notes, copy context, and previously identified codebase gaps.
 
 ### Phase 3: Build the component
 
@@ -66,32 +66,30 @@ Follow the [Build rules](#build-rules), adapting syntax to the stack detected in
    // Forbidden
    <div className="flex bg-blue-500 rounded p-2 text-white">Confirm Order</div>
    ```
-2. **Layout**: `layoutMode: "HORIZONTAL"` → flex row; `"VERTICAL"` → flex column; `itemSpacing` → `gap`; `padding` → padding; `primaryAxisAlignItems` / `counterAxisAlignItems` → `justify-*` / `items-*`. Prefer the matching `*Token` when present.
-3. **Colors and typography**: never guess values. Use the semantic `token` when present, otherwise the exact hex `color`. Map font size, weight, and line height to existing typography tokens or classes.
-4. **Icons and vectors** (`VECTOR` nodes, `isSvg: true`, or icon instances): normalize the name by stripping `icon/`, `ic_`, `ico-` (`icon/search` → `search`), then resolve in order:
+2. **Layout**: follow [Reading the tree](#reading-the-tree). Prefer the design token when a value has one. The frame is a single viewport: cap the container with a `max-width`, and let columns and rows stack or wrap so nothing overflows at 390px.
+3. **Colors and typography**: never guess values. Use the design token when present, otherwise the exact hex color. Map font size, weight, and line height to existing typography tokens or classes.
+4. **Icons and vectors** (`VECTOR` layers or icon instances, whose name may be in the props): normalize the name by stripping `icon/`, `ic_`, `ico-` (`icon/search` → `search`), then resolve in order:
    1. Local assets or components in `components/icons/`, `src/assets/`, or `public/` only (no repo-wide searches).
    2. The icon library installed in `package.json` (e.g. `import { Search } from 'lucide-react'`).
    3. An accessible placeholder with a `TODO: Missing icon 'search'` comment. Never invent raw SVG `<path d="...">` coordinates.
-5. **Image fills** (`fills: [{ type: "IMAGE" }]`): apply only the spec styling (size, radius, `scaleMode: "FILL"` → `object-cover`, `"FIT"` → `object-contain`). Never fetch or invent image URLs:
+5. **Image fills** (`fill IMAGE`): apply only the spec styling (size, radius, `IMAGE:FILL` → `object-cover`, `IMAGE:FIT` → `object-contain`). Never fetch or invent image URLs:
    ```tsx
    {/* TODO: Add image source for 'User Avatar' (48x48) */}
    <img src="" alt="User Avatar" className="w-12 h-12 rounded-full object-cover" />
    ```
 
-## Spec field reference
+## Reading the tree
 
-| Field | Meaning | Code mapping |
-| :--- | :--- | :--- |
-| `type` | `FRAME`, `INSTANCE`, `TEXT`, `VECTOR` | Container, component import, typography tag, or icon (rule 4). |
-| `layoutMode` | `HORIZONTAL` / `VERTICAL` auto-layout | `flex flex-row` / `flex flex-col`. |
-| `itemSpacing` / `itemSpacingToken` | Gap between children | `gap-*` or `gap: Xpx`. |
-| `padding` / `paddingToken` | `{ top, right, bottom, left }` | `p-*`, `px-*`, `py-*` or `padding`. |
-| `cornerRadius` / `cornerRadiusToken` | Border radius | `rounded-*` or `border-radius`. |
-| `component.name` | Master component of an `INSTANCE` | Import name (`import { Button } from '@/components/ui/button'`). |
-| `props` | Normalized variant and boolean props | Component props (`<Component {...props} />`). |
-| `bounds` | `{ width, height }` | Sizing (`w-*`, `h-*`, `max-w-*`). |
-| `fills` | `SOLID`, `IMAGE`, gradients | Background, gradient, or `<img>` (rule 5). |
-| `characters` / `typography` | Text content and font metrics | Text node with mapped typography classes. |
+| In the tree | Meaning in code |
+| :--- | :--- |
+| `<Button> 153x50` + `{"size":"Large"}` | Component instance, its size and its props. |
+| `row` / `col`, `gap 8`, `pad 20 32 20 32` | Flex direction, gap, padding (top right bottom left). |
+| `justify`, `items`, `grow`, `stretch` | `justify-*`, `items-*`, `flex-1`, full cross size. |
+| `no-layout`, then `@160,40` on its children | Offsets (x,y) inside that parent. Work out margins and gaps from offsets and sizes, and keep normal flow. Position absolutely only backgrounds and layers marked `absolute` or `on top`. |
+| `fill`, `stroke 1 INSIDE #00B37E`, `r 6`, `fx` | Background or text color, border, radius, shadow or blur. |
+| `Roboto 16/26 700` | Family, size/line-height, weight. `font?`: the family is unknown, so use the project's. |
+| `colors/brand/primary=#1877F2` | Design token and its value. |
+| `= same as above, differs: ...` | Repeated item: every text in order, each followed by what changed. Build it from a data array. |
 
 ## Resolving `<skill-dir>`
 
