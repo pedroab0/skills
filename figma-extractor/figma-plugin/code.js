@@ -1,7 +1,7 @@
 // Node JSON Extractor - Figma Plugin Backend (code.js)
 // Exports compact, design-system-aware Node JSON and companion PNG preview for developer handoff.
 
-figma.showUI(__html__, { width: 440, height: 520, themeColors: true });
+figma.showUI(__html__, { width: 440, height: 564, themeColors: true });
 
 function sanitizeFileName(name) {
   if (!name || typeof name !== 'string') return 'spec';
@@ -403,7 +403,35 @@ function assignCleanCornerRadius(node, pruned) {
   }
 }
 
-async function serializeNode(node, depth = 0, parent = null) {
+// Vector layers of the last export, as { node, file }. Their SVGs are only rendered when the user asks for the .zip.
+let svgLayers = [];
+
+function slug(text) {
+  return String(text)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+}
+
+// Names the SVG file of a layer. Copies of the same icon share one file.
+function registerSvg(node, pruned, svgs) {
+  const component = pruned.component;
+  const variant = component && component.variant !== component.name ? component.variant.replace(/[^=,]+=/g, '') : '';
+  const base = slug(component ? `${component.name} ${variant}` : pruned.name) || 'vector';
+  const key = component ? JSON.stringify([component, pruned.props, pruned.fills, pruned.bounds && [pruned.bounds.width, pruned.bounds.height]]) : null;
+  const known = key && svgs.layers.find((l) => l.key === key);
+  if (known) return known.file;
+  let name = base;
+  for (let i = 2; svgs.layers.some((l) => l.name === name); i++) name = `${base}-${i}`;
+  const file = `${svgs.folder}/${name}.svg`;
+  svgs.layers.push({ node, key, name, file });
+  return file;
+}
+
+async function serializeNode(node, depth = 0, parent = null, svgs = null) {
   if (!node) return null;
   if (depth > 25) {
     return { name: cleanLayerName(safeGet(node, 'name'), 'Node'), type: safeGet(node, 'type', 'FRAME') };
@@ -446,6 +474,7 @@ async function serializeNode(node, depth = 0, parent = null) {
           vecNode.fills = [{ type: 'SOLID', color: strokes[0].color }];
         }
       }
+      if (svgs) vecNode.svg = registerSvg(node, vecNode, svgs);
       return vecNode;
     }
 
@@ -517,6 +546,7 @@ async function serializeNode(node, depth = 0, parent = null) {
         } else if (vecCheck.primarySolidColor) {
           pruned.fills = [{ type: 'SOLID', color: vecCheck.primarySolidColor }];
         }
+        if (svgs) pruned.svg = registerSvg(node, pruned, svgs);
         return pruned;
       }
     }
@@ -683,7 +713,7 @@ async function serializeNode(node, depth = 0, parent = null) {
     if (visibleKids.length > 0) {
       const serializedKids = [];
       for (const child of visibleKids) {
-        const serializedChild = await serializeNode(child, depth + 1, node);
+        const serializedChild = await serializeNode(child, depth + 1, node, svgs);
         if (serializedChild) serializedKids.push(serializedChild);
       }
       if (serializedKids.length > 0) {
@@ -733,8 +763,9 @@ async function exportCurrentSelection() {
 
   // 1. Serialize AST Node safely
   let ast = null;
+  const svgs = { folder: `${safeName}.svgs`, layers: [] };
   try {
-    ast = await serializeNode(node);
+    ast = await serializeNode(node, 0, null, svgs);
   } catch (err) {
     console.error('Failed to serialize AST:', err);
     ast = { name: safeGet(node, 'name', 'spec'), type: safeGet(node, 'type', 'FRAME') };
@@ -762,8 +793,11 @@ async function exportCurrentSelection() {
   const nodeWidth = safeGet(node, 'width', 0);
   const nodeHeight = safeGet(node, 'height', 0);
 
+  svgLayers = svgs.layers;
   figma.ui.postMessage({
     type: 'SPEC_EXPORTED',
+    exportId: exportId,
+    svgCount: svgLayers.length,
     name: safeName,
     originalName: safeGet(node, 'name', 'spec'),
     bounds: {
@@ -775,6 +809,22 @@ async function exportCurrentSelection() {
     imageBytes: imageBytes,
     imageBase64: imageBase64,
   });
+}
+
+async function exportSvgs(exportId) {
+  const files = [];
+  let failed = 0;
+  if (exportId === currentExportId) {
+    for (const layer of svgLayers.slice()) {
+      try {
+        files.push({ name: layer.file, data: await layer.node.exportAsync({ format: 'SVG' }) });
+      } catch (err) {
+        failed++;
+        console.warn('SVG export skipped:', layer.file, err);
+      }
+    }
+  }
+  figma.ui.postMessage({ type: 'SVGS_EXPORTED', exportId: exportId, stale: exportId !== currentExportId, files: files, failed: failed });
 }
 
 // Initial export on launch
@@ -793,6 +843,8 @@ figma.on('selectionchange', () => {
 figma.ui.onmessage = async (msg) => {
   if (msg.type === 'REFRESH') {
     exportCurrentSelection();
+  } else if (msg.type === 'EXPORT_SVGS') {
+    exportSvgs(msg.exportId);
   } else if (msg.type === 'NOTIFY') {
     figma.notify(msg.message, msg.error ? { error: true } : undefined);
   }

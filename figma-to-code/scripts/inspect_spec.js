@@ -124,6 +124,7 @@ function describeNode(node) {
   const typography = node.typography || node.style;
   if (node.type === 'TEXT' && typography) add('typography', describeTypography(typography, b));
   if (node.props) add('props', JSON.stringify(node.props));
+  if (node.svg) add('svg', `svg ${path.basename(node.svg, '.svg')}`);
   return out;
 }
 
@@ -149,6 +150,8 @@ function describeDifferences(first, repeat) {
       .filter(([key, text]) => !(isText && key === 'size') && !before.some(([k, t]) => k === key && t === text))
       .map(([, text]) => text);
     for (const [key] of before) if (!after.some(([k]) => k === key)) changes.push(`no ${key}`);
+    // Every copy of an icon has its own SVG reference. On its own, that is not a difference.
+    if (changes.length === 1 && changes[0].startsWith('svg ')) changes.pop();
     const head = isText ? JSON.stringify(node.characters || '') : i && changes.length ? label(node) : '';
     if (head || changes.length) out.push([head, changes.join(' | ')].filter(Boolean).join(' '));
   });
@@ -217,6 +220,12 @@ function formatTree(specData, { specPath, previewPath } = {}) {
 // CLI Execution
 // -----------------------------------------------------------------------------
 
+// The SVGs only come in the plugin's .zip. With the JSON alone there is nothing to save.
+function dropMissingSvgs(node, dir) {
+  if (node.svg && !fs.existsSync(path.resolve(dir, node.svg))) delete node.svg;
+  kidsOf(node).forEach((kid) => dropMissingSvgs(kid, dir));
+}
+
 function printUsage() {
   console.log(`
 Prints a Figma spec as a compact tree: one line per layer, in visual order.
@@ -250,6 +259,7 @@ function main() {
     const specPath = resolveSpecPath(positional[0]);
     const spec = JSON.parse(decodeTextBuffer(fs.readFileSync(specPath)));
     const preview = specPath.replace(/\.json$/i, '.png');
+    dropMissingSvgs(spec.node || spec.document || spec, path.dirname(specPath));
     const relative = (file) => path.relative(process.cwd(), file) || file;
     console.log(
       formatTree(spec, {

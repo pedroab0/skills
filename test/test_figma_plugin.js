@@ -22,9 +22,17 @@ async function exportWithPlugin(node) {
     ui: { postMessage: (m) => messages.push(m) },
   };
   const code = fs.readFileSync(path.join(ROOT, 'figma-extractor', 'figma-plugin', 'code.js'), 'utf8');
-  vm.runInNewContext(code, { figma, __html__: '', console });
-  for (let i = 0; i < 100 && !messages.length; i++) await new Promise((ok) => setImmediate(ok));
-  return JSON.parse(JSON.stringify(messages[0].spec));
+  vm.runInNewContext(code, { figma, __html__: '', console: { ...console, warn() {} } });
+  const next = async () => {
+    for (let i = 0; i < 100 && !messages.length; i++) await new Promise((ok) => setImmediate(ok));
+    return messages.shift();
+  };
+  const exported = await next();
+  const askSvgs = (exportId) => {
+    figma.ui.onmessage({ type: 'EXPORT_SVGS', exportId });
+    return next();
+  };
+  return { spec: JSON.parse(JSON.stringify(exported.spec)), exported, askSvgs };
 }
 
 const box = (x, y, width, height) => ({ absoluteBoundingBox: { x, y, width, height }, width, height });
@@ -48,7 +56,7 @@ const layers = () => ({
 
 (async () => {
   console.log('--- Running Figma Plugin Tests ---');
-  const plugin = await exportWithPlugin({ ...layers(), exportAsync: async () => new Uint8Array() });
+  const { spec: plugin } = await exportWithPlugin({ ...layers(), exportAsync: async () => new Uint8Array() });
   const rest = pruneFigmaNode(layers());
 
   const [table, header, line] = plugin.children;
@@ -66,8 +74,41 @@ const layers = () => ({
   assert.strictEqual(header.children[1].typography.fontFamily, 'Roboto');
   console.log('  ✓ the font family is found when Figma only answers by text segment');
 
-  assert.strictEqual(formatTree(plugin), formatTree(rest));
+  assert.strictEqual(formatTree(plugin).replace(/ \| svg \S+/g, ''), formatTree(rest));
   console.log('  ✓ the plugin and the REST extractor produce the same tree');
+
+  const icon = (variant, svg) => ({
+    type: 'INSTANCE', name: 'Icons', ...box(0, 0, 24, 24), componentProperties: { Tipo: { value: variant } },
+    mainComponent: { name: `Tipo=${variant}`, parent: { type: 'COMPONENT_SET', name: 'Ícones' } },
+    children: [{ type: 'VECTOR', name: 'Path', fills: solid, ...box(0, 0, 20, 20) }],
+    exportAsync: async ({ format }) => {
+      if (!svg) throw new Error('cannot render');
+      return `${format}:${svg}`;
+    },
+  });
+  const { spec, exported, askSvgs } = await exportWithPlugin({
+    type: 'FRAME', name: 'My Card', layoutMode: 'HORIZONTAL', ...box(0, 0, 100, 100), exportAsync: async () => new Uint8Array(),
+    children: [
+      icon('caret-left', 'left'), icon('caret-left', 'left again'), icon('broken', null),
+      { type: 'VECTOR', name: 'Vector', fills: solid, ...box(0, 0, 5, 5), exportAsync: async () => 'one' },
+      { type: 'VECTOR', name: 'Vector', fills: solid, ...box(9, 0, 5, 5), exportAsync: async () => 'two' },
+    ],
+  });
+  assert.deepStrictEqual(
+    spec.children.map((c) => c.svg),
+    ['icones-caret-left', 'icones-caret-left', 'icones-broken', 'vector', 'vector-2'].map((n) => `my_card.svgs/${n}.svg`),
+  );
+  assert.strictEqual(exported.svgCount, 4);
+  const svgs = await askSvgs(exported.exportId);
+  assert.deepStrictEqual(Array.from(svgs.files, (f) => [f.name, f.data]), [
+    ['my_card.svgs/icones-caret-left.svg', 'SVG:left'],
+    ['my_card.svgs/vector.svg', 'one'],
+    ['my_card.svgs/vector-2.svg', 'two'],
+  ]);
+  assert.deepStrictEqual([svgs.failed, svgs.stale], [1, false]);
+  const old = await askSvgs(exported.exportId - 1);
+  assert.deepStrictEqual([old.stale, old.files.length], [true, 0]);
+  console.log('  ✓ SVGs are named after the layer, shared by equal icons, and reported when they fail or the selection changed');
   console.log('\nResults: Figma plugin tests passed.\n');
 })().catch((err) => {
   console.error(err);

@@ -165,6 +165,10 @@
     .btn-secondary:hover {
       background: #3e3e46;
     }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
     .btn-row {
       display: flex;
       gap: 8px;
@@ -233,10 +237,14 @@
         <button id="btn-download-png" class="btn-secondary" title="Download PNG preview image">
           <span>🖼 .png</span>
         </button>
-        <button id="btn-download-both" class="btn-secondary" title="Download both spec & preview in a .zip archive">
-          <span>📦 Both (.zip)</span>
+        <button id="btn-download-svg" class="btn-secondary" title="Download the SVG of every icon and vector in a .zip archive">
+          <span>🔷 .svg</span>
         </button>
       </div>
+
+      <button id="btn-download-zip" class="btn-secondary" title="Download every file in one .zip archive">
+        <span>📦 All (.zip)</span>
+      </button>
     </div>
 
     <div class="hint">
@@ -259,6 +267,12 @@
       a.click();
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+
+    // Sets the resting label, also when the button is showing a flash message
+    function setLabel(btn, text) {
+      btn.dataset.originalHtml = `<span>${text}</span>`;
+      if (!btn._flashTimer) btn.innerHTML = btn.dataset.originalHtml;
     }
 
     function flashButton(btn, text, bgOverride = '') {
@@ -415,6 +429,8 @@
         return;
       }
 
+      if (msg.type === 'SVGS_EXPORTED') return onSvgsExported(msg);
+
       if (msg.type === 'SPEC_EXPORTED') {
         currentData = msg;
         emptyEl.style.display = 'none';
@@ -460,15 +476,14 @@
           previewWrap.style.display = 'flex';
           contentEl.classList.remove('no-preview');
           btnPng.disabled = false;
-          btnPng.style.opacity = '1';
         } else {
           currentImageBytes = null;
           currentImageBlob = null;
           previewWrap.style.display = 'none';
           contentEl.classList.add('no-preview');
           btnPng.disabled = true;
-          btnPng.style.opacity = '0.5';
         }
+        updateSvgButtons();
       }
     };
 
@@ -503,21 +518,67 @@
       flashButton(document.getElementById('btn-download-png'), '✔ Saved .png');
     };
 
-    // Download Both (.specs.zip)
-    document.getElementById('btn-download-both').onclick = () => {
-      if (!currentData) return;
-      const jsonStr = JSON.stringify(currentData.spec);
-      const enc = new TextEncoder();
+    // Download the SVGs (.svgs.zip) or everything (.specs.zip): spec, preview and SVGs
+    const svgButton = document.getElementById('btn-download-svg');
+    const zipButton = document.getElementById('btn-download-zip');
+    const notify = (message, error) => parent.postMessage({ pluginMessage: { type: 'NOTIFY', message, error } }, '*');
+    let onSvgsReady = null; // what to save when the running SVG export ends
+
+    function updateSvgButtons() {
+      const count = (currentData && currentData.svgCount) || 0;
+      const contents = ['JSON'];
+      if (currentImageBytes) contents.push('PNG');
+      if (count) contents.push(count === 1 ? '1 SVG' : `${count} SVGs`);
+      setLabel(svgButton, count ? `🔷 .svg (${count})` : '🔷 .svg');
+      setLabel(zipButton, `📦 All (.zip): ${contents.join(' + ')}`);
+      svgButton.disabled = !count || !!onSvgsReady;
+      zipButton.disabled = !!onSvgsReady;
+    }
+
+    function requestSvgs(save) {
+      onSvgsReady = save;
+      updateSvgButtons();
+      parent.postMessage({ pluginMessage: { type: 'EXPORT_SVGS', exportId: currentData.exportId } }, '*');
+    }
+
+    function saveSvgs(svgFiles) {
+      if (!svgFiles.length) return;
+      triggerDownload(createZipBlob(svgFiles), `${currentData.name}.svgs.zip`);
+      flashButton(svgButton, '✔ Saved .svg');
+    }
+
+    function saveZip(svgFiles) {
       const files = [
-        { name: `${currentData.name}.json`, data: enc.encode(jsonStr) }
+        { name: `${currentData.name}.json`, data: new TextEncoder().encode(JSON.stringify(currentData.spec)) }
       ];
       if (currentImageBytes) {
         files.push({ name: `${currentData.name}.png`, data: currentImageBytes });
       }
-      const zipBlob = createZipBlob(files);
-      triggerDownload(zipBlob, `${currentData.name}.specs.zip`);
-      flashButton(document.getElementById('btn-download-both'), '✔ Saved .zip');
+      triggerDownload(createZipBlob(files.concat(svgFiles)), `${currentData.name}.specs.zip`);
+      flashButton(zipButton, '✔ Saved .zip');
+    }
+
+    svgButton.onclick = () => {
+      if (currentData) requestSvgs(saveSvgs);
     };
+
+    zipButton.onclick = () => {
+      if (!currentData) return;
+      if (!currentData.svgCount) return saveZip([]);
+      requestSvgs(saveZip);
+    };
+
+    function onSvgsExported(msg) {
+      const save = onSvgsReady;
+      onSvgsReady = null;
+      updateSvgButtons();
+      if (msg.stale || !currentData || msg.exportId !== currentData.exportId) {
+        notify('The selection changed during the export. Try again.', true);
+        return;
+      }
+      save(msg.files);
+      if (msg.failed) notify(`${msg.failed} SVG(s) could not be exported.`, true);
+    }
   </script>
 </body>
 </html>

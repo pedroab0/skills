@@ -100,3 +100,17 @@ node figma-node-builder/scripts/inspect_spec.js card
 ```
 
 Specs exported before layer positions were added still work, with a warning: layers without auto-layout are then listed in paint order. Export them again to get the visual order.
+
+---
+
+## Saving Missing Icons and Logos
+
+The skill looks for each icon in your project first: local folders, then the installed icon library. For whatever is missing it asks once whether to save the SVGs, and leaves a `TODO` if you decline. The SVGs come from the `.zip` of the Figma plugin, so this uses no API quota:
+
+```bash
+node figma-node-builder/scripts/save_svgs.js .specs/card.json "logo=src/components/icons/Logo.tsx"
+```
+
+* The file extension picks the format: `.tsx`, `.jsx`, `.vue`, `.svelte`, `.astro` or `.svg`.
+* An SVG painted with a single color uses `currentColor`, so hover states and themes work. Logos with several colors keep them.
+* Existing files are never overwritten, and the agent never reads the SVG content.

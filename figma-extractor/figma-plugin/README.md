@@ -66,13 +66,15 @@ To install the plugin directly from your local skills folder or repository:
    * **📋 Copy Node JSON**: Copies the clean AST specification directly to your clipboard (ready to paste into chat).
    * **💾 .json**: Downloads `<name>.json` containing layout, dimensions, tokens, and props.
    * **🖼 .png**: Downloads the high-resolution 2x visual preview image.
-   * **📦 Both (.zip)**: Downloads `<name>.specs.zip` containing both files in a single archive.
-4. Place the downloaded files into your project's `./.specs/` folder:
+   * **🔷 .svg (N)**: Downloads `<name>.svgs.zip` with a `<name>.svgs/` folder: the SVG of each of the N icons and vectors in the selection. With it, the agent can offer to save a missing logo without using the Figma API.
+   * **📦 All (.zip)**: Downloads `<name>.specs.zip` with all of the above. The button lists what goes in, e.g. `JSON + PNG + 7 SVGs`.
+4. Place the downloaded files (extract the `.zip` files) into your project's `./.specs/` folder:
    ```text
    my-app/
    └── .specs/
        ├── card.json
-       └── card.png
+       ├── card.png
+       └── card.svgs/
    ```
 
 ---
