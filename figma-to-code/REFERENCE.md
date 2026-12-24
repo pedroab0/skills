@@ -42,6 +42,7 @@ node "<skill-dir>/scripts/fetch_figma.js" <fileKey> [nodeId] [options]
 | `--shallow-instances` | | Collapse internal layers of component instances into props. |
 | `--include-tokens` | | Include the full design token dictionary alongside the node tree. |
 | `--include-ids` | | Keep internal Figma node IDs on each node. |
+| `--tree` | | Print a compact tree, one line per layer in visual order, instead of JSON. About 6 times smaller. Ignored with `--raw`. |
 | `--pretty` | | Pretty-print JSON with 2-space indentation (default is compact). |
 | `--raw` | | Return the full, unpruned Figma API response. Large; avoid unless debugging. |
 | `--depth <number>` | | Limit node tree traversal depth (e.g. `--depth 2` for an overview). |
