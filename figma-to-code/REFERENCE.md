@@ -57,7 +57,8 @@ Each node keeps only properties that differ from Figma defaults. Hidden layers a
 | Field | Meaning |
 | :--- | :--- |
 | `name`, `type` | Layer name and node type (`FRAME`, `INSTANCE`, `TEXT`, `VECTOR`, ...). |
-| `bounds` | `{ width, height }` render dimensions. |
+| `bounds` | `{ width, height }` render dimensions, plus `x`, `y` (offset inside the parent) when auto-layout does not place the layer. |
+| `layoutPositioning` | `ABSOLUTE` when the layer ignores its parent's auto-layout. |
 | `layoutMode`, `layoutWrap`, `primaryAxisAlignItems`, `counterAxisAlignItems` | Auto-layout direction and alignment. |
 | `layoutGrow`, `layoutAlign`, `minWidth`, `maxWidth`, `minHeight`, `maxHeight` | Child sizing constraints. |
 | `padding` / `paddingToken`, `itemSpacing` / `itemSpacingToken` | Spacing values and bound tokens. |

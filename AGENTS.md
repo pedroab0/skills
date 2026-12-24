@@ -163,6 +163,7 @@ Before proposing or committing any changes:
    - `figma-node-builder/scripts/test_inspect_spec.js` (spec inspector tests).
    - `figma-to-spec/scripts/test_analyze_spec.js` (spec analyzer & Markdown spec generator tests).
    - `generate-meta-repo/scripts/test_copy_templates.js` (template copier tests).
+   - `test/test_figma_plugin.js` (plugin export against a fake Figma, compared with the REST extractor).
    - `test/test_fetch_network.js` (all three `fetch_figma.js` copies against cut connections, 429s and redirects).
    - `test/test_cli.js` (cross-agent installer, frontmatter parser, and Cursor rules tests).
    - `test/test_skills.js` (continuous best practices linter and 100% CLI flag parity check).

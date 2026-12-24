@@ -758,7 +758,7 @@ function analyzeMaskedImageSubtree(node) {
   return true;
 }
 
-function pruneFigmaNode(node, context = {}, options = {}, _depth = 0) {
+function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = null) {
   if (!node || typeof node !== 'object') return node;
 
   const { varMap, components, componentSets } = context;
@@ -770,12 +770,19 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0) {
         height: Math.round(node.absoluteBoundingBox.height),
       }
     : undefined;
+  // Auto-layout places its own children. Any other child needs its offset inside the parent.
+  const isAbsolute = node.layoutPositioning === 'ABSOLUTE';
+  if (bounds && _parent && _parent.absoluteBoundingBox && (isAbsolute || !_parent.layoutMode || _parent.layoutMode === 'NONE')) {
+    bounds.x = Math.round(node.absoluteBoundingBox.x - _parent.absoluteBoundingBox.x);
+    bounds.y = Math.round(node.absoluteBoundingBox.y - _parent.absoluteBoundingBox.y);
+  }
 
   // 1. Leaf Vector Primitives (VECTOR, BOOLEAN_OPERATION, STAR, LINE, POLYGON)
   if (VECTOR_PRIMITIVE_TYPES.has(node.type)) {
     const vecNode = { name: cleanName, type: 'VECTOR' };
     if (options.includeIds && node.id) vecNode.id = node.id;
     if (node.visible === false) vecNode.visible = false;
+    if (isAbsolute) vecNode.layoutPositioning = 'ABSOLUTE';
     if (bounds) vecNode.bounds = bounds;
     const fills = simplifyFills(node.fills, bound, varMap);
     if (fills) {
@@ -800,6 +807,7 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0) {
   }
 
   if (node.visible === false) pruned.visible = false;
+  if (isAbsolute) pruned.layoutPositioning = 'ABSOLUTE';
 
   // Component Instance & Master Resolution
   if (node.type === 'INSTANCE') {
@@ -955,7 +963,7 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0) {
   if (Array.isArray(node.children) && node.children.length > 0) {
     const visibleChildren = node.children.filter((c) => c && c.visible !== false);
     if (visibleChildren.length > 0) {
-      pruned.children = visibleChildren.map((c) => pruneFigmaNode(c, context, options, _depth + 1));
+      pruned.children = visibleChildren.map((c) => pruneFigmaNode(c, context, options, _depth + 1, node));
     }
   }
 
