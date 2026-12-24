@@ -144,7 +144,7 @@ All skills follow the open Agent Skills standard (`SKILL.md` format) and can be 
 | Agent | Global Skills Path | Workspace Local Path |
 | :--- | :--- | :--- |
 | **Claude Code** | `$CLAUDE_CONFIG_DIR/skills/<skill>` (default `~/.claude/skills/<skill>`) | `.claude/skills/<skill>` |
-| **Google Antigravity** | `~/.gemini/config/skills/<skill>` | `.gemini/skills/<skill>` |
+| **Google Antigravity** | `~/.gemini/config/skills/<skill>` | `.agents/skills/<skill>` |
 | **OpenCode** | `$OPENCODE_CONFIG_DIR/skills/<skill>` (default `~/.config/opencode/skills/<skill>`) | `.opencode/skills/<skill>` |
 | **Kiro (IDE & CLI)** | `~/.kiro/skills/<skill>` | `.kiro/skills/<skill>` |
 | **OpenAI Codex** | `~/.codex/skills/<skill>` (or `$CODEX_HOME/skills/<skill>`) | `.agents/skills/<skill>` |

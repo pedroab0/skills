@@ -166,7 +166,7 @@ function getAgentConfigs(cwd) {
       name: 'Google Antigravity',
       globalPath: path.join(home, '.gemini', 'config', 'skills'),
       fallbackPath: path.join(home, '.gemini', 'antigravity-cli', 'skills'),
-      localPath: path.join(cwd, '.gemini', 'skills'),
+      localPath: path.join(cwd, '.agents', 'skills'), // it does not read .gemini/skills
       isDetected: fs.existsSync(path.join(home, '.gemini', 'config')) || fs.existsSync(path.join(home, '.gemini', 'antigravity-cli')),
     },
     cursor: {
@@ -980,7 +980,30 @@ async function main() {
     ui.step(`${style.yellow('⚠')} ${MERGED_SKILL} is now part of figma-to-code`);
     ui.item('figma-to-code also builds from .specs/*.json, offline. The old copies no longer get updates and compete with it:');
     for (const copy of oldCopies) ui.item(`  ${copy}`);
-    ui.item('Install figma-to-code for each of these agents, then delete its old copy. Nothing was deleted for you.');
+    // Only where the replacement is installed, and only when somebody is answering the prompts.
+    const replaced = oldCopies.filter((copy) => fs.existsSync(copy.replace(/figma-node-builder(\.mdc)?$/, 'figma-to-code$1')));
+    ui.cancel = () => ui.item('The skills are installed. The old copies were kept.\n');
+    const answered = !flagSkill || !(flagDest || flagAgent);
+    const remove =
+      answered && replaced.length > 0 &&
+      (await selectPrompt({
+        title: `Delete the ${replaced.length} old cop${replaced.length === 1 ? 'y' : 'ies'} that figma-to-code already replaces?`,
+        items: [
+          { label: 'Keep', hint: '- agents may keep using the old skill instead of the new one', value: false },
+          { label: 'Delete', hint: '- also deletes any change you made inside them', value: true },
+        ],
+      }));
+    const left = new Set(oldCopies);
+    for (const copy of remove ? replaced : []) {
+      try {
+        fs.rmSync(copy, { recursive: true });
+        left.delete(copy);
+        ui.item(`${style.green('✓')} Deleted ${copy}`);
+      } catch (err) {
+        ui.item(`${style.yellow('✗')} Could not delete ${copy}: ${err.message}`);
+      }
+    }
+    if (left.size > 0) ui.item('Install figma-to-code for each agent that still has an old copy, then delete that copy.');
     ui.bar();
   }
 

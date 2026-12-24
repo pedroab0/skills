@@ -73,6 +73,7 @@ assert.strictEqual(
 );
 assert.ok(configs.antigravity, 'antigravity config exists');
 assert.ok(configs.antigravity.globalPath.includes(path.join('.gemini', 'config', 'skills')));
+assert.ok(configs.antigravity.localPath.endsWith(path.join('.agents', 'skills')), 'Antigravity ignores .gemini/skills');
 assert.ok(configs.cursor, 'cursor config exists');
 assert.ok(configs.kiro, 'kiro config exists');
 assert.ok(configs.kiro.globalPath.endsWith(path.join('.kiro', 'skills')));
@@ -549,7 +550,7 @@ try {
   assert.ok(blocked.stderr.includes('1 of 1 installs failed'));
   console.log('  ✓ failures: a failed install exits 1 without "Done!"');
 
-  // 23. figma-node-builder became part of figma-to-code: old copies are named, and never touched
+  // 23. figma-node-builder became part of figma-to-code: old copies are named, and only deleted when the user says so
   const mergedHome = path.join(tmpDir, 'merged-home');
   const mergedProject = path.join(tmpDir, 'merged-project');
   const oldCopies = [
@@ -571,6 +572,14 @@ try {
     assert.ok(migrated.stdout.includes(path.join(path.basename(path.dirname(path.dirname(copy))), path.basename(path.dirname(copy)), path.basename(copy))), `${copy} must be listed`);
     assert.ok(fs.existsSync(copy), `${copy} must not be deleted`);
   }
+  // Somebody answering the prompts can delete them, but only where figma-to-code is installed. The default keeps them.
+  const answer = (...answers) => runClone(['--skill', 'all'], { ...mergedOptions, input: answers.map((a) => `${a}\n`).join('') });
+  assert.ok(answer('2', '1', '').stdout.includes('Delete the 1 old copy'), 'only the Claude copy has a replacement');
+  assert.ok(oldCopies.every((copy) => fs.existsSync(copy)), 'the default answer must keep every copy');
+  const cleaned = answer('2', '1', '2');
+  assert.strictEqual(cleaned.status, 0, cleaned.stderr);
+  assert.deepStrictEqual(oldCopies.map((copy) => fs.existsSync(copy)), [false, true, true], cleaned.stdout);
+  assert.ok(fs.existsSync(path.join(mergedHome, '.claude', 'skills', 'figma-to-code', 'SKILL.md')));
   // A symlink install points at a folder that no longer exists
   fs.symlinkSync(path.join(tmpDir, 'gone'), path.join(relinkDest, 'figma-node-builder'), 'junction');
   assert.ok(runClone(['--skill', 'all', '--dest', relinkDest]).stdout.includes('is now part of'), 'a broken symlink is an old copy too');
@@ -579,7 +588,7 @@ try {
   assert.strictEqual(byOldName.status, 1);
   assert.ok(byOldName.stdout.includes('--skill figma-to-code'), byOldName.stdout);
   assert.ok(!fs.existsSync(path.join(tmpDir, 'by-old-name')));
-  console.log('  ✓ migration: lists old figma-node-builder copies, deletes nothing, and refuses the old name');
+  console.log('  ✓ migration: lists old figma-node-builder copies, deletes them only when asked, and refuses the old name');
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
