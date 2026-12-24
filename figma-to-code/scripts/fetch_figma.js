@@ -1328,6 +1328,7 @@ function parseArguments(argv) {
     noVariables: false,
     includeTokens: false,
     includeIds: false,
+    tree: false,
     pretty: false,
     force: false,
     help: false,
@@ -1369,6 +1370,8 @@ function parseArguments(argv) {
       result.includeTokens = true;
     } else if (arg === '--include-ids') {
       result.includeIds = true;
+    } else if (arg === '--tree') {
+      result.tree = true;
     } else if (arg === '--pretty') {
       result.pretty = true;
     } else if (arg === '--reset-circuit-breaker' || arg === '--reset-rate-gate') {
@@ -1420,6 +1423,7 @@ Options:
   --shallow-instances          Collapse internal layers of component instances into props
   --include-tokens             Include complete tokens dictionary in node output
   --include-ids                Keep Figma internal node IDs in pruned AST
+  --tree                       Print a compact tree, one line per layer, instead of JSON (ignored with --raw)
   --pretty                     Pretty-print JSON with 2-space indentation (default is minified)
   --raw                        Return full raw Figma API response (unpruned)
   --depth <number>             Traverse node tree down to specific depth
@@ -1575,7 +1579,12 @@ async function main() {
       output.image = imageResult;
     }
 
-    console.log(JSON.stringify(output, null, config.pretty ? 2 : 0));
+    if (config.tree && !config.raw) {
+      const preview = output.image && output.image.path;
+      console.log(require('./inspect_spec.js').formatTree(output, { previewPath: preview }));
+    } else {
+      console.log(JSON.stringify(output, null, config.pretty ? 2 : 0));
+    }
   } catch (error) {
     if (error.statusCode === 429 && error.retryAfter && !error.isCircuitBreaker) {
       recordRateLimitLockout(config.fileKey, error.retryAfter);

@@ -89,7 +89,7 @@ Choose one of the following terminal commands:
 
 ### 2. Invoking via AI Coding Agent
 Flags are **completely optional** — you do not have to specify any flags:
-- **Default (No flags needed)**: Simply share a Figma link or ask the agent to inspect a frame. The agent detects the link and runs the extractor automatically with default settings (clean, token-optimized JSON).
+- **Default (No flags needed)**: Simply share a Figma link or ask the agent to inspect a frame. The agent detects the link and runs the extractor automatically with default settings (a compact, token-optimized tree).
 - **Optional Guidance**: You can optionally guide the agent using natural language or by mentioning specific flags:
   - *"Inspect this frame and download a preview image"* (agent uses `--image` or `-i`).
   - *"Only extract the design tokens from this file"* (agent uses `--tokens`).
@@ -108,6 +108,9 @@ You can also run the script directly from your terminal:
 ```bash
 # Basic JSON extraction (compact layout & styling to stdout)
 node figma-to-code/scripts/fetch_figma.js "<FigmaURL>"
+
+# Compact tree, one line per layer (what the skill uses)
+node figma-to-code/scripts/fetch_figma.js "<FigmaURL>" --tree
 
 # JSON + automatically download a rendered image preview
 node figma-to-code/scripts/fetch_figma.js "<FigmaURL>" -i
@@ -135,6 +138,7 @@ node figma-to-code/scripts/fetch_figma.js "<FigmaURL>" -i --shallow-instances
 | `--shallow-instances` | | Collapse internal layers of component instances into clean props. |
 | `--include-tokens` | | Bundle complete design tokens dictionary alongside the node tree. |
 | `--include-ids` | | Retain Figma internal node IDs in the returned output. |
+| `--tree` | | Print a compact tree, one line per layer in visual order, instead of JSON (about 6 times smaller). |
 | `--pretty` | | Format output with readable 2-space indentation (default is compact single-line JSON). |
 | `--raw` | | Return full unpruned Figma API response without filtering. |
 | `--depth <number>` | | Limit node tree traversal depth (e.g., `--depth 2` for top-level layout only). |

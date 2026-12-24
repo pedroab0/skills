@@ -119,6 +119,15 @@ async function testSkill(skill) {
   assert.ok(imageDowngrade.out.includes('Refusing to follow a redirect'), imageDowngrade.out);
   assert.ok(!fs.existsSync(file('down.png')));
 
+  if (!hasSpecFlag) {
+    // --tree replaces the JSON, but keeps the preview path and both warnings
+    const tree = await run('ok', '1:2', '--tree', '-i', '-o', 'tree.png');
+    assert.strictEqual(tree.status, 0, tree.out);
+    assert.match(tree.out, /^# Preview: .*tree\.png\n#.*\nFRAME Card\n$/);
+    const warned = await run('imgcut-var429', '1:2', '--tree', '--force', '-i', '-o', 'tree.png');
+    assert.match(warned.out, /# WARNING: Figma rate-limited the variables request[^]*# WARNING: Failed to download image preview[^]*\nFRAME Card\n$/);
+  }
+
   if (hasSpecFlag) {
     // Reusing that spec later repeats the warning
     assert.ok((await run('var429', '1:2', '--spec', 'limited')).out.includes('token names are missing'));
