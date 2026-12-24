@@ -1,5 +1,7 @@
 # Figma To Code Reference
 
+Everything here is about **links**. A spec file in `.specs/` needs none of it.
+
 ## Contents
 
 - Token setup
@@ -28,6 +30,8 @@ FIGMA_IGNORE_SSL=true
 
 ## CLI flags
 
+`read_design.js "<FigmaURL>"` accepts these flags too and passes them on. They have no effect when it uses a local spec, so add `--force` to fetch. For large frames use `--shallow-instances` or `--depth 2`. Use `-i` only when the user asks for a preview image: it costs one more call.
+
 ```bash
 node "<skill-dir>/scripts/fetch_figma.js" <FigmaURL> [options]
 node "<skill-dir>/scripts/fetch_figma.js" <fileKey> [nodeId] [options]
@@ -37,13 +41,13 @@ node "<skill-dir>/scripts/fetch_figma.js" <fileKey> [nodeId] [options]
 | :--- | :--- | :--- |
 | `--image`, `--download-image` | `-i` | Download the rendered preview image (+1 Tier 1 call). |
 | `--image-path <path>`, `--output <path>` | `-o <path>` | Destination path for the preview image (implies `--image`). |
-| `--force`, `--fresh` | `-f` | Ignore an existing local preview image and re-fetch it from Figma. |
+| `--force`, `--fresh` | `-f` | Fetch from Figma even when `.specs/` has a spec of that frame (`read_design.js`), and replace an existing preview image. |
 | `--tokens`, `--variables` | | Output only the design token dictionary (colors, spacing, radii). |
 | `--shallow-instances` | | Collapse internal layers of component instances into props. |
 | `--include-tokens` | | Include the full design token dictionary alongside the node tree. |
 | `--include-ids` | | Keep internal Figma node IDs on each node. |
-| `--tree` | | Print a compact tree, one line per layer in visual order, instead of JSON. About 6 times smaller. Ignored with `--raw`. |
-| `--svg "<id>=<file>"` | | Save a vector layer as a component instead of printing the design. `<id>` comes from `svg` in `--tree`. Repeat it to save several with one Tier 1 call. Never overwrites a file. |
+| `--tree` | | Print a compact tree, one line per layer in visual order, instead of JSON. About 6 times smaller. `read_design.js` always adds it. Ignored with `--raw`. |
+| `--svg "<id>=<file>"` | | Save a vector layer as a component instead of printing the design (`save_svgs.js` does this for links). `<id>` comes from `svg` in `--tree`. Repeat it to save several with one Tier 1 call. Never overwrites a file. |
 | `--pretty` | | Pretty-print JSON with 2-space indentation (default is compact). |
 | `--raw` | | Return the full, unpruned Figma API response. Large; avoid unless debugging. |
 | `--depth <number>` | | Limit node tree traversal depth (e.g. `--depth 2` for an overview). |
@@ -106,7 +110,7 @@ Figma property hashes (`Label#12:3`) become clean props linked to the master com
 
 ## Rate-limit gate internals
 
-The script protects the file quota automatically. No agent action is needed beyond the Zero-Hammer rules in `SKILL.md`.
+The script protects the file quota automatically. The agent only has to not retry.
 
 - **Sliding window**: at most 5 requests per minute per file key (Figma throttles at roughly 10/min).
 - **Pacing**: at least 2.5 s between consecutive requests.

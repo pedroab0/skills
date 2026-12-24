@@ -12,7 +12,7 @@ What a script does on its own (parsing, exit codes, overwriting files) belongs i
 
 ## How it works
 
-Cases run on [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals), which ships with Claude Code. `.claude-plugin/plugin.json` points it at the five skill folders and at `evals/cases/`. Each run gets an empty workspace, none of your own settings or skills, and no Figma token or network.
+Cases run on [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals), which ships with Claude Code. `.claude-plugin/plugin.json` points it at the four skill folders and at `evals/cases/`. Each run gets an empty workspace, none of your own settings or skills, and no Figma token or network.
 
 - `cases/<name>/case.yaml`: prompt, limits and graders. Graders are deterministic (file content, files created, tools called). No model grades another model.
 - `cases/<name>/fixture.sh`: same two lines everywhere; it asks `fixtures/workspace.js` for the case's starting files.

@@ -187,4 +187,4 @@ The skill includes the following resources:
 * **`.specs/<name>.json`**: The structural AST specification containing bounds, layout directions, paddings, gaps, resolved token names, and component variant props.
 * **`.specs/<name>.png`**: The visual raster reference rendered directly by Figma (optional).
 
-This contract is subsequently consumed during the implementation phase by human developers or specialized builder skills like [`figma-node-builder`](../figma-node-builder).
+This contract is subsequently consumed during the implementation phase by human developers or the [`figma-to-code`](../figma-to-code) skill.

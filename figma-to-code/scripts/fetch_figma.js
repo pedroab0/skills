@@ -1594,13 +1594,17 @@ async function fetchFigmaImage(fileKey, nodeId, headers, targetPath, options = {
   };
 }
 
+// What the user can do when the API is not an option.
+const OFFLINE_HINT =
+  'Without the API: export the frame to .specs/ with the Node JSON Extractor plugin (https://www.figma.com/community/plugin/1691244420692136789/node-json-extractor), then build from that .json.';
+
 // -----------------------------------------------------------------------------
 // Main CLI Function
 // -----------------------------------------------------------------------------
 
-async function main() {
+async function main(argv = process.argv) {
   loadEnv();
-  const config = parseArguments(process.argv);
+  const config = parseArguments(argv);
 
   if (config.resetRateGate) {
     resetRateGateState(config.fileKey);
@@ -1640,7 +1644,7 @@ async function main() {
       JSON.stringify(
         {
           error:
-            'FIGMA_ACCESS_TOKEN is not set. Please set FIGMA_ACCESS_TOKEN in your environment or in the workspace .env file.',
+            `FIGMA_ACCESS_TOKEN is not set. The user creates one in Figma Settings -> Personal Access Tokens and sets FIGMA_ACCESS_TOKEN in the environment or in the workspace .env file. ${OFFLINE_HINT}`,
           isTokenMissing: true,
         },
         null,
@@ -1798,6 +1802,8 @@ function formatApiError(error) {
       'FIGMA_SSL_CERTIFICATE_ERROR: Self-signed certificate error. Set FIGMA_IGNORE_SSL=true in your .env file or environment to bypass.';
   }
 
+  if (isRateLimited) errorMessage += ` Report this to the user, do not retry. ${OFFLINE_HINT}`;
+
   const payload = {
     error: errorMessage,
     statusCode: error.statusCode || null,
@@ -1845,6 +1851,7 @@ module.exports = {
   resetRateGateState,
   recordRateLimitLockout,
   getRateGateFilePath,
+  main,
 };
 
 if (require.main === module) {

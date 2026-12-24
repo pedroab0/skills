@@ -10,7 +10,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node figma-extractor/scripts/test_fetch_figma.js && node figma-to-code/scripts/test_fetch_figma.js && node figma-node-builder/scripts/test_inspect_spec.js && node figma-node-builder/scripts/test_save_svgs.js && node figma-to-spec/scripts/test_analyze_spec.js && node generate-meta-repo/scripts/test_copy_templates.js && node test/test_figma_plugin.js && node test/test_fetch_network.js && node test/test_cli.js && node test/test_skills.js && node test/test_token_budget.js && node test/test_eval_report.js",
+    "test": "node figma-extractor/scripts/test_fetch_figma.js && node figma-to-code/scripts/test_fetch_figma.js && node figma-to-code/scripts/test_read_design.js && node figma-to-code/scripts/test_inspect_spec.js && node figma-to-code/scripts/test_save_svgs.js && node figma-to-spec/scripts/test_analyze_spec.js && node generate-meta-repo/scripts/test_copy_templates.js && node test/test_figma_plugin.js && node test/test_fetch_network.js && node test/test_cli.js && node test/test_skills.js && node test/test_token_budget.js && node test/test_eval_report.js",
     "test:skills": "node test/test_skills.js",
     "evals": "claude plugin eval . --scaffold --allow-tools Write Edit Bash --ablation none --keep-temp --no-publish",
     "evals:check": "claude plugin eval . --scaffold --allow-tools Write Edit Bash --ablation none --max-cost-usd 0 --no-publish",
@@ -49,7 +49,6 @@
     "figma-to-code",
     "figma-extractor",
     "figma-to-spec",
-    "figma-node-builder",
     "generate-meta-repo",
     "README.md",
     "LICENSE",

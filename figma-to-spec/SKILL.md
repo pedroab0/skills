@@ -1,6 +1,6 @@
 ---
 name: figma-to-spec
-description: 'Generates structured Markdown UI handoff and implementation specifications (.specs/*-ui.spec.md) from Figma URLs or extracted Figma AST specs (.specs/*.json), covering layout hierarchy, copy inventory, component instances, design tokens, assets, and optional host codebase mapping with gap analysis. Use whenever the user shares a figma.com link or .specs/*.json file and asks to document, summarize, break down a screen, audit tokens/copy, run a gap analysis, or write a UI handoff or implementation spec without writing application code. For raw JSON extraction only, use figma-extractor; for building UI code from a spec, use figma-node-builder; for direct one-shot UI coding from a Figma URL, use figma-to-code.'
+description: 'Generates structured Markdown UI handoff and implementation specifications (.specs/*-ui.spec.md) from Figma URLs or extracted Figma AST specs (.specs/*.json), covering layout hierarchy, copy inventory, component instances, design tokens, assets, and optional host codebase mapping with gap analysis. Use whenever the user shares a figma.com link or .specs/*.json file and asks to document, summarize, break down a screen, audit tokens/copy, run a gap analysis, or write a UI handoff or implementation spec without writing application code. For raw JSON extraction only, use figma-extractor; for building UI code from a spec or a Figma URL, use figma-to-code.'
 ---
 
 # Figma To Spec (UI Specification & Handoff)
@@ -72,7 +72,7 @@ Before finishing, audit the written UI spec and fix any issue found:
 2. In standalone mode, no fabricated codebase paths appear; in codebase mode, every mapped file/package actually exists in the workspace.
 3. No application source files were created or modified.
 
-Report the saved UI spec path, summarize key components/tokens and any gaps or open questions, and note that implementation can proceed later with `figma-node-builder`.
+Report the saved UI spec path, summarize key components/tokens and any gaps or open questions, and note that implementation can proceed later with `figma-to-code`.
 
 All CLI flags, the UI spec blueprint, OS token setup, and proxy options: see [REFERENCE.md](REFERENCE.md) (located at `<skill-dir>/REFERENCE.md`).
 

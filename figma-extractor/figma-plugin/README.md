@@ -87,4 +87,4 @@ Once the specification is in `./.specs/`, simply instruct your agent in Claude C
 Build the component from .specs/card.json
 ```
 
-The agent will activate **`figma-node-builder`** and synthesize the component directly from the local specification contract without needing access to the Figma REST API.
+The agent will activate **`figma-to-code`** and synthesize the component directly from the local specification contract without needing access to the Figma REST API.
