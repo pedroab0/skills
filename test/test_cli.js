@@ -205,7 +205,7 @@ try {
   execSync(`node ./bin/cli.js --dest "${destDir6}"`, { cwd: path.resolve(__dirname, '..'), input: '6\n', encoding: 'utf8' });
   assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'SKILL.md')));
   assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'blueprint.md')));
-  assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'entry-files.md')));
+  assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'templates', 'Makefile')));
   assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'reference.md')));
   assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'scripts', 'copy_templates.js')));
   assert.ok(!fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'scripts', 'test_copy_templates.js')));

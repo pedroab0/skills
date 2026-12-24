@@ -32,11 +32,11 @@ The **Meta-Repo** is the pragmatic middle ground between monolithic monorepos an
 ### The Declarative Manifest Pattern
 - **`repos.json` (Single Source of Truth)**: Declares all repositories, paths, remotes, ports, stacks, execution modes (`docker` vs `host`), and checks.
 - **Strict Directory Isolation**: Root `.gitignore` ignores all subproject directories (`/apps/`, `/services/`). Sub-repo code is never committed to the meta-repo.
-- **Automated Synchronization**: The `Makefile` and the scripts read the manifest, and `make check-manifest` reports which other files are out of date.
+- **Automated Synchronization**: The `Makefile` and the scripts read the manifest. The tables in `README.md` and `AGENTS.md` and the editor folders are generated from it, and `make check-manifest` reports what is out of date.
 
 ### Execution Modes
-- **Greenfield**: Scaffolds a new workspace from scratch given repository URLs or stack requirements.
-- **Evolution**: Surgically updates `repos.json` and syncs configs when adding/removing services without overwriting user rules.
+- **Greenfield**: The agent writes `repos.json` and Docker Compose, and a script writes every other file from them. In a folder that already has a README or team rules, the new sections go below the existing text.
+- **Evolution**: Updates `repos.json` and runs the script again, which refreshes only the blocks between `repos:start` and `repos:end`. Your own text is never rewritten.
 - **Local Migration**: Moves existing local clones into the meta-repo hierarchy preserving `.env` files and uncommitted work.
 
 ---
@@ -82,8 +82,7 @@ The **Meta-Repo** is the pragmatic middle ground between monolithic monorepos an
 
 ## Deep Dive Documentation
 
-* [`SKILL.md`](SKILL.md) — The 6-Phase AI Agent Execution Procedure and progressive-disclosure reference map.
-* [`blueprint.md`](blueprint.md) — Core implementation blueprint (`repos.json`, `.gitignore`, Companion IaC layout, `Makefile`, `docker-compose.dev.yml`, and `copy_templates.js` CLI flags).
-* [`entry-files.md`](entry-files.md) — Canonical templates and guidelines for `README.md`, layered `AGENTS.md`, `CLAUDE.md`, and `*.code-workspace`.
-* [`reference.md`](reference.md) — On-demand architectural reference (adoption criteria, Expand/Contract, optional advanced commands, Windows/WSL2, and alternative tools).
-* `scripts/copy_templates.js` & `templates/` — Zero-dependency copier and ready-to-copy Node.js orchestration scripts (`scripts/*.mjs`) and CI workflow (`meta-repo.yml`).
+* [`SKILL.md`](SKILL.md) — The 5-step procedure for the agent.
+* [`blueprint.md`](blueprint.md) — What the agent writes by hand (`repos.json`, `docker-compose.dev.yml`), infrastructure repositories, and the `copy_templates.js` flags.
+* [`reference.md`](reference.md) — On-demand reference (adoption criteria, Expand/Contract, subrepo `AGENTS.md`, optional commands, Windows/WSL2, and alternative tools).
+* `scripts/copy_templates.js` & `templates/` — Zero-dependency generator, the Node.js scripts and CI workflow it copies, and the templates of the files it writes.

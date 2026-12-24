@@ -251,6 +251,34 @@ Row, 1200x72, gap 24px.
     }
   },
 
+  // A workspace written by the current script, with a note the team added to its rules.
+  'meta-evolve-generated'() {
+    const repo = (name, dir, extra) => ({ name, path: `${dir}/${name}`, remote: `git@github.com:acme/${name}.git`, stack: 'Node.js', ...extra });
+    write('repos.json', {
+      version: 1,
+      name: 'acme-workspace',
+      alias: 'acme',
+      repos: [
+        repo('web-portal', 'apps', { category: 'frontend', stack: 'Next.js', role: 'Customer web portal', product: 'checkout', port: 3000, run: 'host', dev: 'pnpm dev' }),
+        repo('web-legacy', 'apps', { category: 'frontend', stack: 'Next.js', role: 'First web portal', product: 'checkout', port: 3001, run: 'host', dev: 'npm run dev' }),
+        repo('checkout-api', 'services', { category: 'backend', role: 'Cart and orders', product: 'checkout', port: 4001, run: 'docker' }),
+      ],
+    });
+    write('docker-compose.dev.yml', `services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_PASSWORD: dev }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 5s }
+  checkout-api:
+    build: { context: ./services/checkout-api, dockerfile: Dockerfile }
+    ports: ["4001:4001"]
+    profiles: ["checkout", "full"]
+    depends_on: { postgres: { condition: service_healthy } }
+`);
+    execFileSync(process.execPath, [path.join(ROOT, 'generate-meta-repo', 'scripts', 'copy_templates.js'), '.'], { stdio: 'ignore' });
+    fs.appendFileSync('AGENTS.md', '\n## Money\n- Amounts are integers in cents.\n');
+  },
+
   // A customised workspace: the marker comments must survive an update.
   'meta-evolve'() {
     execFileSync(process.execPath, [path.join(ROOT, 'generate-meta-repo', 'scripts', 'copy_templates.js'), '.'], { stdio: 'ignore' });

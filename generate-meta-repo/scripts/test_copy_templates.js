@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
-const { copyTemplates, parseArgs, TEMPLATE_ENTRIES } = require('./copy_templates.js');
+const { copyTemplates, renderWorkspace, parseArgs, TEMPLATE_ENTRIES } = require('./copy_templates.js');
 
 console.log('--- Running Generate Meta-Repo Templates & Copier Unit Tests ---');
 
@@ -376,16 +376,15 @@ try {
   }
 
   function testMakefile() {
-    // 10. blueprint Makefile: batch targets fail when a repository fails
-    const blueprint = fs.readFileSync(path.join(__dirname, '..', 'blueprint.md'), 'utf8');
+    // 10. Makefile: batch targets fail when a repository fails
     const makeDir = newWorkspace('ws-make');
-    fs.writeFileSync(path.join(makeDir, 'Makefile'), blueprint.match(/```makefile\n([\s\S]*?)```/)[1]);
     writeManifest(makeDir, [
       { name: 'good', path: 'apps/good', category: 'backend', remote: origin },
       { name: 'pinned', path: 'apps/pinned', category: 'library', remote: origin, ref: 'v1' },
       { name: 'local', path: 'apps/local', category: 'iac', remote: null },
       { name: 'absent', path: 'apps/absent', category: 'backend', remote: null },
     ]);
+    renderWorkspace(makeDir);
     assert.strictEqual(script(makeDir, 'bootstrap.mjs', [], gitEnv).status, 0);
     const [good, local] = ['good', 'local'].map((name) => path.join(makeDir, 'apps', name));
     fs.mkdirSync(local);
@@ -399,6 +398,16 @@ try {
     };
     for (const target of ['pull', 'status', 'branches', 'sync-main', 'install']) expectMake(0, target);
     expectMake(0, 'exec', 'CMD=true');
+    // install: every ecosystem of a repository, a failure that make reports, and no silent skip
+    const bin = path.join(tmpBase, 'bin');
+    fs.mkdirSync(bin);
+    for (const [tool, code] of [['npm', 0], ['uv', 0], ['composer', 3]]) fs.writeFileSync(path.join(bin, tool), `#!/bin/sh\necho "ran ${tool} $*"\nexit ${code}\n`, { mode: 0o755 });
+    const fakePath = `PATH=${bin}:${process.env.PATH}`;
+    for (const lock of ['package-lock.json', 'uv.lock']) fs.writeFileSync(path.join(local, lock), '');
+    const installed = expectMake(0, 'install', fakePath);
+    assert.ok(installed.includes('ran npm ci') && installed.includes('ran uv sync') && installed.includes('apps/good (no lockfile, skipped)'), installed);
+    fs.writeFileSync(path.join(local, 'composer.lock'), '');
+    assert.ok(expectMake(1, 'install', fakePath).includes('✗ apps/local'));
     assert.strictEqual(expectMake(1, 'exec', 'CMD=false').match(/✗/g).length, 3, 'every repository must still be visited');
     expectMake(0, 'exec', 'CMD=test -f file.txt', 'CATEGORY=backend');
 
@@ -434,10 +443,114 @@ try {
     assert.ok(!fs.existsSync(path.join(makeDir, 'PWNED')), 'a path must never run as a command');
     fs.writeFileSync(path.join(makeDir, 'repos.json'), '{broken');
     expectMake(1, 'status');
-    console.log('  ✓ Makefile blueprint: batch targets visit every repository and fail when one fails');
+    console.log('  ✓ Makefile: batch targets visit every repository and fail when one fails');
   }
 
-  console.log('\nResults: 11/11 generate-meta-repo tests passed.\n');
+  // 11. The files written from repos.json
+  testRender();
+
+  function testRender() {
+    const dir = path.join(tmpBase, 'ws-render');
+    const files = (d) => fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name)).filter((f) => !f.includes(`${path.sep}.git${path.sep}`)).sort();
+    const snapshot = (d) => Object.fromEntries(files(d).map((f) => [path.relative(d, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')]));
+    const setManifest = (d, repos, extra = {}) => { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'repos.json'), JSON.stringify({ version: 1, name: 'acme-workspace', alias: 'acme', ...extra, repos })); };
+    const run = (d, ...args) => spawnSync(process.execPath, [SCRIPT_PATH, d, ...args], { encoding: 'utf8' });
+    const editorJson = (d, file = 'acme.code-workspace') => JSON.parse(fs.readFileSync(path.join(d, file), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+    const web = { name: 'web', path: 'apps/web/web', category: 'frontend', stack: 'Next.js', role: 'Shop | $& front', product: 'shop', port: 3000, run: 'host' };
+    const iac = { name: 'web-iac', path: 'apps/web/web-iac', category: 'iac', companionOf: 'web' };
+    const api = { name: 'api', path: 'services/api/', category: 'backend', stack: 'Go', port: 4001, run: 'docker' };
+    const old = { name: 'old', path: 'legacy/old', category: 'legacy' };
+
+    // A new workspace, valid from the first run
+    setManifest(dir, [web, iac, api, old]);
+    assert.ok(run(dir, '--dry-run').stdout.includes('(dry-run) [NEW] README.md'));
+    assert.deepStrictEqual(Object.keys(snapshot(dir)), ['repos.json'], 'dry-run must not write');
+    assert.strictEqual(run(dir).status, 0);
+    const first = snapshot(dir);
+    assert.deepStrictEqual(Object.keys(first).filter((f) => !f.startsWith('scripts/')).sort(), ['.github/workflows/meta-repo.yml', '.gitignore', 'AGENTS.md', 'CLAUDE.md', 'Makefile', 'README.md', 'acme.code-workspace', 'docs/.gitkeep', 'repos.json', 'specs/.gitkeep'].sort());
+    for (const [file, text] of Object.entries(first)) assert.ok(!/\{\{|undefined/.test(text) && (/^(scripts|\.github)\//.test(file) || !text.includes('\r')), `${file} has something left to fill`);
+    assert.ok(first['AGENTS.md'].includes('| `web` | `apps/web/web` | Next.js | Shop \\| $& front |'), first['AGENTS.md']);
+    assert.ok(first.Makefile.includes('install-cli.mjs --name=acme\n'));
+    assert.deepStrictEqual(editorJson(dir).folders, [
+      { name: 'docs', path: 'docs' },
+      { name: 'specs', path: 'specs' },
+      { name: 'web (Next.js + IaC)', path: 'apps/web' },
+      { name: 'api (Go)', path: 'services/api' },
+    ]);
+    assert.strictEqual(editorJson(dir).settings['git.autoRepositoryDetection'], 'subFolders');
+    assert.strictEqual(script(dir, 'check-manifest.mjs').status, 0);
+    assert.ok(run(dir).stdout.includes('everything is up to date'));
+    assert.deepStrictEqual(snapshot(dir), first, 'a second run must change nothing');
+
+    // A manifest that changed: only the generated blocks move
+    fs.writeFileSync(path.join(dir, 'README.md'), first['README.md'].replace('## Repositories', 'Our own note.\r\n\n## Repositories'));
+    fs.writeFileSync(path.join(dir, 'acme.code-workspace'), first['acme.code-workspace'].replace('    // repos:start', '    {"name":"mine","path":"tools"},\n    // repos:start'));
+    setManifest(dir, [web, iac, old, { name: 'worker', path: 'workers/worker', category: 'backend', port: 4003, run: 'docker' }]);
+    assert.strictEqual(run(dir, '--force').status, 0);
+    const synced = snapshot(dir);
+    assert.ok(synced['README.md'].includes('Our own note.\r\n') && synced['README.md'].includes('4003') && !synced['README.md'].includes('4001'));
+    assert.deepStrictEqual(editorJson(dir).folders.map((f) => f.path), ['docs', 'specs', 'tools', 'apps/web', 'workers/worker']);
+    assert.ok(synced['.gitignore'].includes('/services/\n') && synced['.gitignore'].includes('/workers/\n') && synced['.gitignore'].split('# Cloned').length === 2);
+    assert.strictEqual(synced.Makefile, first.Makefile);
+
+    // A folder with the team's own files: every line of them survives, on every run
+    const team = path.join(tmpBase, 'ws-team');
+    const own = { 'README.md': '# Shop\n\n## Quickstart\n\nAsk for access.\n', 'AGENTS.md': '# Rules\n\n- Cents only.\n', 'CLAUDE.md': '# Claude\n\nBe brief.\n', '.gitignore': '.env*\r\n!.env.example\r\n', '.ai/rules.md': 'x\n' };
+    setManifest(team, [{ ...web, path: 'web' }]);
+    for (const [file, text] of Object.entries(own)) { fs.mkdirSync(path.dirname(path.join(team, file)), { recursive: true }); fs.writeFileSync(path.join(team, file), text); }
+    for (const hidden of ['web/.git', 'clones/other/.git', '.claude/skills']) fs.mkdirSync(path.join(team, hidden), { recursive: true });
+    assert.ok(/\[MERGE\] README\.md/.test(run(team).stdout));
+    const merged = snapshot(team);
+    for (const [file, text] of Object.entries(own)) assert.ok(merged[file].includes(text.trimEnd()), `${file} lost text`);
+    assert.ok(merged['CLAUDE.md'].startsWith('@AGENTS.md\n') && merged['AGENTS.md'].includes('## Workspace Map') && merged['README.md'].includes('3000'));
+    assert.deepStrictEqual(editorJson(team).folders.map((f) => f.path), ['docs', 'specs', '.ai', 'web'], 'team folders are listed; tools and unlisted clones are not');
+    git(team, 'init', '--quiet');
+    fs.writeFileSync(path.join(team, '.env.example'), '');
+    assert.strictEqual(git(team, 'check-ignore', '--no-index', '.env', '.env.local', 'web/x'), '.env\n.env.local\nweb/x');
+    assert.throws(() => git(team, 'check-ignore', '--no-index', '.env.example'), 'the example file must stay versioned');
+    fs.rmSync(path.join(team, '.env.example'));
+    run(team);
+    assert.deepStrictEqual(snapshot(team), merged);
+
+    // An older meta-repo without the blocks: nothing is rewritten, and the output says what is left to do
+    const older = path.join(tmpBase, 'ws-older');
+    setManifest(older, [web, iac]);
+    const custom = { Makefile: 'bootstrap:\n\tnode scripts/bootstrap.mjs\n', 'README.md': '# Old\n', 'AGENTS.md': '# Old\n', 'CLAUDE.md': '@AGENTS.md\n', 'old.code-workspace': '{ "folders": [] }\n' };
+    for (const [file, text] of Object.entries(custom)) fs.writeFileSync(path.join(older, file), text);
+    const olderOut = run(older).stdout;
+    for (const file of ['Makefile', 'README.md', 'AGENTS.md', 'old.code-workspace']) assert.ok(olderOut.includes(`[KEEP] ${file}: `), olderOut);
+    for (const [file, text] of Object.entries(custom)) assert.strictEqual(fs.readFileSync(path.join(older, file), 'utf8'), text);
+    assert.ok(!fs.existsSync(path.join(older, 'acme.code-workspace')));
+
+    // Someone else's Makefile, and CLAUDE.md as a link to AGENTS.md
+    const foreign = path.join(tmpBase, 'ws-foreign');
+    setManifest(foreign, [web]);
+    fs.writeFileSync(path.join(foreign, 'Makefile'), 'build:\n\techo hi\n');
+    fs.writeFileSync(path.join(foreign, 'mine.code-workspace'), '{ "folders": [] }');
+    if (process.platform !== 'win32') {
+      fs.writeFileSync(path.join(foreign, 'AGENTS.md'), '# Rules\n');
+      fs.symlinkSync('AGENTS.md', path.join(foreign, 'CLAUDE.md'));
+    }
+    const foreignOut = run(foreign).stdout;
+    assert.ok(foreignOut.includes('[TODO] Makefile') && foreignOut.includes('[KEEP] mine.code-workspace: '), foreignOut);
+    assert.strictEqual(fs.readFileSync(path.join(foreign, 'mine.code-workspace'), 'utf8'), '{ "folders": [] }', 'an editor file of the team must stay valid JSON');
+    assert.strictEqual(fs.readFileSync(path.join(foreign, 'Makefile'), 'utf8'), 'build:\n\techo hi\n');
+    if (process.platform !== 'win32') assert.ok(!fs.readFileSync(path.join(foreign, 'AGENTS.md'), 'utf8').includes('@AGENTS.md'), 'AGENTS.md must not import itself');
+
+    // Invalid input stops before the documents
+    const bad = path.join(tmpBase, 'ws-invalid');
+    setManifest(bad, [{ ...web, path: 'apps/$(touch PWNED)' }]);
+    const res = run(bad);
+    assert.ok(res.status === 1 && res.stderr.includes('clean relative'), res.stderr);
+    assert.ok(!fs.existsSync(path.join(bad, 'README.md')));
+    setManifest(bad, [web], { alias: '$(touch PWNED)' });
+    assert.ok(run(bad).status === 1 && !fs.existsSync(path.join(bad, 'Makefile')));
+    fs.writeFileSync(path.join(bad, 'repos.json'), '{broken');
+    assert.strictEqual(run(bad).status, 1);
+    console.log('  ✓ copy_templates.js: writes, merges and refreshes the files that repeat repos.json without losing text');
+  }
+
+  console.log('\nResults: 12/12 generate-meta-repo tests passed.\n');
 } finally {
   fs.rmSync(tmpBase, { recursive: true, force: true });
 }

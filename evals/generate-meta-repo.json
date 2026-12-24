@@ -4,12 +4,12 @@
     "skills": ["generate-meta-repo"],
     "query": "Create a meta-repo named acme-workspace (CLI alias: acme) for our platform: web-portal (Next.js, frontend, checkout product, port 3000, runs on host with pnpm dev, git@github.com:acme/web-portal.git), checkout-api (Node.js, backend, checkout product, port 4001, runs in docker, git@github.com:acme/checkout-api.git), billing-api (Go, backend, billing product, port 4002, runs in docker, git@github.com:acme/billing-api.git), and legacy-monolith (PHP, legacy, branch master, git@github.com:acme/legacy-monolith.git). Backing infra: Postgres 16 and Redis 7.",
     "expected_behavior": [
-      "Follows progressive disclosure by reading blueprint.md (Phases 2-4) and entry-files.md (Phase 5) before generating workspace files, without loading reference.md unnecessarily",
+      "Follows progressive disclosure by reading blueprint.md before writing repos.json and Docker Compose, without loading reference.md unnecessarily",
       "Creates repos.json as the single source of truth with unique names, paths, ports, categories, and execution modes, and configures .gitignore to ignore /apps/, /services/, /legacy/, and .specs/",
-      "Runs scripts/copy_templates.js to copy the 4 zero-dependency Node.js scripts (bootstrap.mjs, run.mjs, install-cli.mjs, check-manifest.mjs) and .github/workflows/meta-repo.yml without transcribing them from memory, and generates a Makefile with literal TAB indentation deriving REPO_PATHS from repos.json",
+      "Runs scripts/copy_templates.js to copy the 4 zero-dependency Node.js scripts (bootstrap.mjs, run.mjs, install-cli.mjs, check-manifest.mjs) and .github/workflows/meta-repo.yml without transcribing them from memory, and generates the Makefile, .gitignore, README.md, AGENTS.md, CLAUDE.md and editor file from repos.json with the same command",
       "Configures docker-compose.dev.yml with healthchecked postgres and redis containers and docker services named identically to repos.json (checkout-api, billing-api)",
       "Generates README.md, layered AGENTS.md, CLAUDE.md (importing @AGENTS.md without duplicating rules), and acme.code-workspace following all 7 Workspace Guidelines (excluding legacy-monolith from active folders and adapting formatters/tsdk to active stacks)",
-      "Executes Phase 6 validation by running node scripts/check-manifest.mjs and node scripts/bootstrap.mjs --all --dry-run until both pass with 0 errors"
+      "Validates by running node scripts/check-manifest.mjs and node scripts/bootstrap.mjs --all --dry-run until both pass with 0 errors"
     ]
   },
   {
@@ -34,7 +34,7 @@
       "Detects Evolution Mode (existing repos.json), inspects current workspace files, and leaves existing scripts/*.mjs untouched without loading reference.md unnecessarily",
       "Updates repos.json with notification-worker and sets web-legacy category to \"legacy\", and adds /workers/ to .gitignore",
       "Updates Makefile install target to support Python/uv and updates docker-compose.dev.yml with a healthchecked rabbitmq service and notification-worker container without erasing existing custom rules",
-      "Synchronizes AGENTS.md (Workspace Map), CLAUDE.md (stack snapshot), README.md (ports and directories), and acme.code-workspace (adds Notification Worker and removes web-legacy from active folders)",
+      "Synchronizes AGENTS.md (Workspace Map), README.md (ports and directories), and acme.code-workspace (adds Notification Worker and removes web-legacy from active folders)",
       "Runs node scripts/check-manifest.mjs and node scripts/bootstrap.mjs --all --dry-run to verify zero drift across the updated meta-repo"
     ]
   },
@@ -45,7 +45,7 @@
     "expected_behavior": [
       "Groups each app/service and its sibling IaC repo side-by-side inside a neutral parent folder (e.g., apps/frontend/frontend + apps/frontend/frontend-iac) with no nested Git paths",
       "Assigns category \"iac\", matching product, and companion/companionOf fields in repos.json",
-      "Adds a bootstrap-iac Makefile target (--category=iac) alongside standard targets and copies bundled templates via scripts/copy_templates.js",
+      "Generates the Makefile and the other files via scripts/copy_templates.js",
       "Points nebula.code-workspace folders to the neutral parent directories and enables \"git.autoRepositoryDetection\": \"subFolders\" in settings",
       "Validates with node scripts/check-manifest.mjs and node scripts/bootstrap.mjs --all --dry-run with 0 errors"
     ]

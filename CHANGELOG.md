@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Spec origin**: Specs now store the file and node they came from. `--spec` stops with `SPEC_NAME_CONFLICT` instead of reusing a file that holds another design.
 
 ### Changed
+- **Files written by the script (`generate-meta-repo`)**: The agent now writes only `repos.json` and Docker Compose. `copy_templates.js` writes the `Makefile`, `.gitignore`, `README.md`, `AGENTS.md`, `CLAUDE.md` and the editor file from them. Run it again after changing `repos.json` to refresh the tables and folders; text outside those blocks is never touched. On a small model, a new workspace costs about 60% less. `repos.json` has three new optional fields: `name`, `alias` and `role`.
+- **`make install` (`generate-meta-repo`)**: It now detects pnpm, npm, yarn, Bun, uv, Poetry, Go, Cargo, Composer and Bundler by lockfile, and says which repositories it skips. `make bootstrap-iac` is always available.
 - **npm package size**: The limit is now 200 kB instead of 150 kB. Each skill ships its own copy of the scripts so that it works alone.
 - **Border format in REST specs**: `strokes` is now a list with one entry per paint, as the plugin already wrote it. Older specs still work.
 - **Spec inspector**: `inspect_spec.js` now prints that same tree, with every text, size, color and component, so the agent no longer reads the JSON as well. It replaces the terminal, `--markdown` and `--json` reports.
