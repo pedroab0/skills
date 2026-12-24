@@ -290,18 +290,18 @@ test('buildVariableMap: formats tokens dictionary and lookup map', () => {
         id: 'VariableID:100',
         name: 'colors/brand/primary',
         resolvedType: 'COLOR',
-        variableSetId: 'Set:1',
+        variableCollectionId: 'Set:1',
         valuesByMode: { 'Mode:1': { r: 0.1, g: 0.5, b: 0.9, a: 1 } },
       },
       'VariableID:200': {
         id: 'VariableID:200',
         name: 'spacing/md',
         resolvedType: 'FLOAT',
-        variableSetId: 'Set:1',
+        variableCollectionId: 'Set:1',
         valuesByMode: { 'Mode:1': 16 },
       },
     },
-    variableSets: {
+    variableCollections: {
       'Set:1': { id: 'Set:1', name: 'Default', defaultModeId: 'Mode:1' },
     },
   };
@@ -310,6 +310,22 @@ test('buildVariableMap: formats tokens dictionary and lookup map', () => {
   assert.strictEqual(varMap['VariableID:100'].name, 'colors/brand/primary');
   assert.strictEqual(dictionary.colors['colors/brand/primary'], '#1A80E6');
   assert.strictEqual(dictionary.spacing['spacing/md'], 16);
+});
+
+test('buildVariableMap: uses the default mode, follows aliases and survives a cycle', () => {
+  const variable = (name, valuesByMode) => ({ name, resolvedType: 'COLOR', variableCollectionId: 'C:1', valuesByMode });
+  const alias = (id) => ({ type: 'VARIABLE_ALIAS', id });
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const { dictionary } = buildVariableMap({
+    variables: {
+      base: variable('base', { dark: { r: 0, g: 0, b: 0, a: 1 }, light: white }),
+      action: variable('action', { light: alias('base') }),
+      loopA: variable('loopA', { light: alias('loopB') }),
+      loopB: variable('loopB', { light: alias('loopA') }),
+    },
+    variableCollections: { 'C:1': { defaultModeId: 'light' } },
+  });
+  assert.deepStrictEqual(dictionary.colors, { base: '#FFFFFF', action: '#FFFFFF', loopA: undefined, loopB: undefined });
 });
 
 // 7. AST Pruning & Token Attachment Tests

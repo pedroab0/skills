@@ -53,6 +53,8 @@ node "<skill-dir>/scripts/fetch_figma.js" <fileKey> [nodeId] [options]
 
 ## Output spec schema
 
+The top level holds `fileKey` and `nodeId`, the design it came from (plugin exports only know `nodeId`). `--spec` refuses to reuse a file that holds another design (`SPEC_NAME_CONFLICT`).
+
 Each node keeps only properties that differ from Figma defaults. Hidden layers are dropped. Pure vector groups collapse into a single `VECTOR` node with `isSvg: true`.
 
 | Field | Meaning |

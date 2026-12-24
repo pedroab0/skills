@@ -1163,8 +1163,8 @@ async function executeFigmaRequest(url, headers, fileKey, options = {}) {
 
 async function fetchFigmaVariables(fileKey, headers, options = {}) {
   const state = loadRateGateState();
-  if (state.files && state.files[fileKey] && state.files[fileKey].variablesSupported === false) {
-    // Proactively skip: this file does not support variables or lacks scope
+  if (!options.retryVariables && state.files && state.files[fileKey] && state.files[fileKey].variablesSupported === false) {
+    // This file does not support variables or the token lacks the scope. --tokens and --force ask again.
     return null;
   }
 
@@ -1173,6 +1173,11 @@ async function fetchFigmaVariables(fileKey, headers, options = {}) {
     const rawData = await executeFigmaRequest(url, headers, fileKey, options);
     const parsed = JSON.parse(rawData);
     if (parsed.status === 200 && parsed.meta) {
+      const currentState = loadRateGateState();
+      if (currentState.files?.[fileKey]?.variablesSupported === false) {
+        delete currentState.files[fileKey].variablesSupported;
+        saveRateGateState(currentState);
+      }
       return parsed.meta;
     }
     return null;
@@ -1209,17 +1214,23 @@ function buildVariableMap(variablesMeta) {
   }
 
   const variables = variablesMeta.variables;
-  const sets = variablesMeta.variableSets || {};
+  const collections = variablesMeta.variableCollections || {};
+
+  // The value in the collection's default mode. A variable can point to another one.
+  const valueOf = (variable, seen = []) => {
+    const modes = variable.valuesByMode || {};
+    const val = modes[collections[variable.variableCollectionId]?.defaultModeId] ?? Object.values(modes)[0];
+    if (!val || val.type !== 'VARIABLE_ALIAS') return val;
+    const target = variables[val.id];
+    return target && !seen.includes(val.id) ? valueOf(target, [...seen, val.id]) : undefined;
+  };
 
   for (const [id, variable] of Object.entries(variables)) {
     const name = variable.name;
     const type = variable.resolvedType;
     varMap[id] = { name, resolvedType: type };
 
-    const set = sets[variable.variableSetId];
-    const defaultModeId = set?.defaultModeId;
-    const modes = variable.valuesByMode || {};
-    const val = (defaultModeId && modes[defaultModeId]) ?? Object.values(modes)[0];
+    const val = valueOf(variable);
 
     let formattedVal = val;
     if (type === 'COLOR' && val && typeof val === 'object') {
@@ -1282,6 +1293,8 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
     componentSets: parsed.componentSets || {},
     styles: parsed.styles || {},
   };
+  // Which design this is, so that a spec is never reused for another one.
+  const origin = { fileKey, ...(nodeId && { nodeId }) };
 
   if (nodeId && parsed.nodes) {
     const targetNode = parsed.nodes[nodeId];
@@ -1301,6 +1314,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
     if (options.raw) {
       const rawRes = {
         name: parsed.name,
+        ...origin,
         lastModified: parsed.lastModified,
         thumbnailUrl: parsed.thumbnailUrl,
         node: targetNode.document,
@@ -1317,6 +1331,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
 
     const res = {
       name: parsed.name,
+      ...origin,
       node: pruneFigmaNode(targetNode.document, context, options),
     };
     if (options.includeTokens && tokensDictionary) {
@@ -1329,6 +1344,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
   if (options.raw) {
     const rawRes = {
       name: parsed.name,
+      ...origin,
       lastModified: parsed.lastModified,
       document: parsed.document,
       components: parsed.components,
@@ -1343,6 +1359,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
 
   const res = {
     name: parsed.name,
+    ...origin,
     document: pruneFigmaNode(parsed.document, context, options),
   };
   if (options.includeTokens && tokensDictionary) {
@@ -1647,6 +1664,7 @@ async function main() {
     if (config.tokensOnly) {
       const varsMeta = await fetchFigmaVariables(config.fileKey, headers, {
         bypassRateGate: config.bypassRateGate,
+        retryVariables: true,
       });
       if (!varsMeta) {
         console.error(
@@ -1685,6 +1703,7 @@ async function main() {
       includeIds: config.includeIds,
       svgIds: config.tree,
       bypassRateGate: config.bypassRateGate,
+      retryVariables: config.force,
     });
 
     // 2. Fetch Image Preview if requested

@@ -863,6 +863,7 @@ async function exportCurrentSelection() {
     if (exportId !== currentExportId) return;
     tokenNames = names;
     ast = await serializeNode(node, 0, null, svgs);
+    ast.nodeId = safeGet(node, 'id');
   } catch (err) {
     console.error('Failed to serialize AST:', err);
     ast = { name: safeGet(node, 'name', 'spec'), type: safeGet(node, 'type', 'FRAME') };
