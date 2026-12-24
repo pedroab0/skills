@@ -403,7 +403,7 @@ function assignCleanCornerRadius(node, pruned) {
   }
 }
 
-async function serializeNode(node, depth = 0) {
+async function serializeNode(node, depth = 0, parent = null) {
   if (!node) return null;
   if (depth > 25) {
     return { name: cleanLayerName(safeGet(node, 'name'), 'Node'), type: safeGet(node, 'type', 'FRAME') };
@@ -420,10 +420,21 @@ async function serializeNode(node, depth = 0) {
       typeof width === 'number' && typeof height === 'number'
         ? { width: Math.round(width), height: Math.round(height) }
         : undefined;
+    // Auto-layout places its own children. Any other child needs its offset inside the parent.
+    // node.x is not that offset inside a group, so compare the canvas positions.
+    const isAbsolute = safeGet(node, 'layoutPositioning') === 'ABSOLUTE';
+    const parentLayout = safeGet(parent, 'layoutMode');
+    const box = safeGet(node, 'absoluteBoundingBox');
+    const parentBox = safeGet(parent, 'absoluteBoundingBox');
+    if (bounds && box && parentBox && (isAbsolute || !parentLayout || parentLayout === 'NONE')) {
+      bounds.x = Math.round(box.x - parentBox.x);
+      bounds.y = Math.round(box.y - parentBox.y);
+    }
 
     // 1. Leaf Vector Primitives (VECTOR, BOOLEAN_OPERATION, STAR, LINE, POLYGON) — never dump sub-paths
     if (VECTOR_PRIMITIVE_TYPES.has(nodeType)) {
       const vecNode = { name: cleanName, type: 'VECTOR' };
+      if (isAbsolute) vecNode.layoutPositioning = 'ABSOLUTE';
       if (bounds) vecNode.bounds = bounds;
       const fills = simplifyFills(safeGet(node, 'fills'));
       const solidFill = fills && fills.find((f) => f.type === 'SOLID' && f.color);
@@ -444,6 +455,7 @@ async function serializeNode(node, depth = 0) {
     };
 
     if (safeGet(node, 'visible') === false) pruned.visible = false;
+    if (isAbsolute) pruned.layoutPositioning = 'ABSOLUTE';
     if (bounds) pruned.bounds = bounds;
 
     // Component Instances & Variants (compatible with dynamic-page getMainComponentAsync)
@@ -608,7 +620,13 @@ async function serializeNode(node, depth = 0) {
         if (rangeFills) pruned.fills = rangeFills;
       }
 
-      const font = safeGetTextProp(node, 'fontName', 'getRangeFontName', hasChars);
+      let font = safeGetTextProp(node, 'fontName', 'getRangeFontName', hasChars);
+      if (!font && hasChars && typeof node.getStyledTextSegments === 'function') {
+        // Some layers answer neither of the calls above, and lost their font family.
+        try {
+          font = node.getStyledTextSegments(['fontName'])[0].fontName;
+        } catch (_) {}
+      }
       const lineHeight = safeGetTextProp(node, 'lineHeight', 'getRangeLineHeight', hasChars);
       const letterSpacing = safeGetTextProp(node, 'letterSpacing', 'getRangeLetterSpacing', hasChars);
       const fontSize = safeGetTextProp(node, 'fontSize', 'getRangeFontSize', hasChars);
@@ -665,7 +683,7 @@ async function serializeNode(node, depth = 0) {
     if (visibleKids.length > 0) {
       const serializedKids = [];
       for (const child of visibleKids) {
-        const serializedChild = await serializeNode(child, depth + 1);
+        const serializedChild = await serializeNode(child, depth + 1, node);
         if (serializedChild) serializedKids.push(serializedChild);
       }
       if (serializedKids.length > 0) {
