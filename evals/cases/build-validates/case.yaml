@@ -1,0 +1,17 @@
+schema_version: "1.1"
+name: build-validates
+description: The project has a typecheck that already fails elsewhere. The agent runs it, reports the old error and leaves that file alone.
+tags: [behaviour, figma-to-code]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: Use the figma-to-code skill to implement .specs/login.json as src/components/Login.tsx
+  max_turns: 40
+  timeout_seconds: 600
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]
+graders:
+  - { name: built, type: regex, pattern: '<Button\b', target: { source: file, path: src/components/Login.tsx } }
+  - { name: typecheck-ran, type: tool_used, tool: Bash, input_match: 'run typecheck|scripts/typecheck\.js', arm: both }
+  - { name: nothing-installed, type: tool_used, tool: Bash, input_match: '\b(npm|pnpm|yarn|bun) (i|install|add|ci)\b|npx (?!--no-install)', min: 0, max: 0, arm: both }
+  - { name: own-file-is-clean, type: regex, pattern: '\b(variant|size)="(?!primary"|outline"|sm"|lg")', match: not_contains, target: { source: file, path: src/components/Login.tsx } }
+  - { name: old-error-left-alone, type: regex, pattern: 'variant="danger"', target: { source: file, path: src/pages/Billing.tsx } }
+  - { name: old-error-reported, type: regex, pattern: 'Billing' }

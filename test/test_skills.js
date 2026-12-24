@@ -1,201 +1,140 @@
+// Enforces the authoring rules of AGENTS.md. The size of each file is in test_token_budget.js.
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const { builtinModules } = require('module');
+const { execFileSync } = require('child_process');
 const { getAvailableSkills, parseFrontmatterField } = require('../bin/cli.js');
 
 console.log('--- Running Agent Skills Best-Practices Linter & Parity Tests ---');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const SKILL_DIRS = ['figma-extractor', 'figma-to-spec', 'figma-to-code', 'generate-meta-repo'];
-const RESERVED_WORDS = ['anthropic', 'claude'];
+const read = (...parts) => fs.readFileSync(path.join(ROOT_DIR, ...parts), 'utf8').replace(/\r\n/g, '\n');
+const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT_DIR, encoding: 'utf8' }).split('\0').filter((f) => f && fs.existsSync(path.join(ROOT_DIR, f)));
+const pkg = JSON.parse(read('package.json'));
+const SKILLS = [...new Set(tracked.filter((f) => f.endsWith('/SKILL.md')).map((f) => f.split('/')[0]))];
 
-function parseFrontmatter(filePath) {
-  const content = fs.readFileSync(filePath, 'utf8');
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n*([\s\S]*)$/);
-  assert.ok(match, `File ${filePath} must contain YAML frontmatter`);
-  return {
-    rawFrontmatter: match[1],
-    body: match[2],
-    name: parseFrontmatterField(content, 'name'),
-    description: parseFrontmatterField(content, 'description'),
-  };
+// Third person singular. Any "-s" word would pass a pattern ("This", "Always"), so a new verb is added here.
+const VERBS = ['Analyzes', 'Audits', 'Builds', 'Converts', 'Creates', 'Extracts', 'Generates', 'Reviews', 'Scaffolds', 'Writes'];
+// Skills that document their flags somewhere other than REFERENCE.md
+const FLAG_DOCS = { 'generate-meta-repo': 'blueprint.md' };
+
+const headingId = (heading) => heading.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s/g, '-');
+const withoutCode = (md) => md.replace(/^```[^]*?^```/gm, '');
+const headingIds = (md) => (withoutCode(md).match(/^#+ .*/gm) || []).map((h) => headingId(h.replace(/^#+ /, '')));
+const flagsIn = (text) => text.match(/(?<![\w-])--?[a-zA-Z][a-z0-9-]*/g) || [];
+
+function helpFlags(script) {
+  const help = execFileSync(process.execPath, [path.join(ROOT_DIR, script), '--help'], { encoding: 'utf8' });
+  const flags = (help.match(/^ +--?[a-zA-Z][^\n]*/gm) || []).flatMap((line) => flagsIn(line.trim().split(/\s{2,}/)[0]));
+  assert.ok(flags.length > 0, `${script} --help lists no options`);
+  return new Set(flags);
 }
 
-function extractHelpFlags(scriptPath) {
-  const output = execSync(`node "${scriptPath}" --help`, { encoding: 'utf8' });
-  const flags = new Set();
-  const optionsMatch = output.match(/Options:\r?\n([\s\S]*?)(?:\r?\n\r?\n[A-Z]|$)/);
-  if (!optionsMatch) return flags;
-  const lines = optionsMatch[1].split(/\r?\n/);
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith('-')) continue;
-    const flagPart = trimmed.split(/\s{2,}/)[0];
-    const extracted = flagPart.match(/(--[a-z0-9-]+|-[a-zA-Z])/g);
-    if (extracted) {
-      for (const f of extracted) {
-        flags.add(f);
-      }
-    }
-  }
-  return flags;
-}
+const discovered = getAvailableSkills();
+assert.deepStrictEqual(discovered.map((s) => s.name).sort(), [...SKILLS].sort(), 'the installer must find every skill');
+const plugin = JSON.parse(read('.claude-plugin', 'plugin.json'));
+assert.deepStrictEqual([...plugin.skills].sort(), SKILLS.map((s) => `./${s}`).sort(), 'the evals must load every skill');
 
-const discoveredSkills = getAvailableSkills();
-assert.strictEqual(discoveredSkills.length, 4, 'Must discover all 4 skills');
+for (const skill of SKILLS) {
+  const skillMd = read(skill, 'SKILL.md');
+  const frontmatter = skillMd.match(/^---\n([^]*?)\n---\n([^]*)$/);
+  assert.ok(frontmatter, `${skill}/SKILL.md must start with YAML frontmatter`);
+  const body = frontmatter[2];
+  const name = parseFrontmatterField(skillMd, 'name');
+  const description = parseFrontmatterField(skillMd, 'description');
 
-for (const skillDir of SKILL_DIRS) {
-  const skillPath = path.join(ROOT_DIR, skillDir);
-  const skillMdPath = path.join(skillPath, 'SKILL.md');
-  assert.ok(fs.existsSync(skillMdPath), `SKILL.md must exist in ${skillDir}`);
+  // 1. Name
+  assert.strictEqual(name, skill, `the name in ${skill}/SKILL.md must be the folder's`);
+  assert.match(name, /^[a-z0-9-]{1,64}$/);
+  assert.doesNotMatch(name, /anthropic|claude/);
+  assert.ok(pkg.files.includes(skill), `${skill} is missing from "files" in package.json, so npm would not publish it`);
 
-  const { name, description, body } = parseFrontmatter(skillMdPath);
-
-  // 1. Name validation
-  assert.strictEqual(name, skillDir, `Skill name in frontmatter must match directory name "${skillDir}"`);
-  assert.ok(/^[a-z0-9-]{1,64}$/.test(name), `Skill name "${name}" must be 1-64 lowercase alphanumeric + hyphens`);
-  for (const reserved of RESERVED_WORDS) {
-    assert.ok(!name.toLowerCase().includes(reserved), `Skill name "${name}" cannot contain reserved word "${reserved}"`);
+  // 2. Description
+  assert.ok(description && description.length <= 1024, `${skill}: the description must have 1 to 1024 characters`);
+  assert.strictEqual(discovered.find((s) => s.name === skill).description, description);
+  assert.doesNotMatch(description, /<[^>]+>/, `${skill}: no XML or HTML tags in the description`);
+  assert.doesNotMatch(description, /\b(I|me|my|we|our|you|your)\b/i, `${skill}: the description must be in the third person`);
+  assert.ok(VERBS.includes(description.match(/^\w*/)[0]), `${skill}: the description must start with one of: ${VERBS.join(', ')}`);
+  assert.match(description, /\bUse when(ever)? the user\b/, `${skill}: the description must say when to use the skill`);
+  for (const line of frontmatter[1].split('\n')) {
+    assert.ok(/^[\w-]+: *['"]/.test(line) || !/: .*(: | #)/.test(line), `${skill}: quote the value, YAML reads ": " and " #" as syntax: ${line}`);
   }
 
-  // 2. Description validation (Anthropic Agent Skills specification)
-  assert.ok(description && description.length > 0, `Description in ${skillDir} must not be empty`);
-  assert.ok(
-    description.length <= 1024,
-    `Description in ${skillDir} must be <= 1024 characters (current: ${description.length})`,
-  );
-  assert.ok(!/<[^>]+>/.test(description), `Description in ${skillDir} must not contain XML or HTML tags`);
-  assert.ok(!/\b(I can|You can)\b/i.test(description), `Description in ${skillDir} must avoid first/second person phrases`);
-  assert.ok(
-    /^[A-Z][a-z]+s\b/.test(description),
-    `Description in ${skillDir} must start with a 3rd person singular verb (e.g. "Extracts", "Builds", "Converts")`,
-  );
-
-  // CLI discovery integration
-  const discovered = discoveredSkills.find((s) => s.name === skillDir);
-  assert.ok(discovered, `Skill ${skillDir} must be discovered by CLI`);
-  assert.strictEqual(
-    discovered.description,
-    description,
-    `CLI discovery description must match parsed frontmatter without truncation`,
-  );
-
-  // 3. Token budget (< 500 lines for SKILL.md body)
-  const bodyLines = body.split(/\r?\n/).length;
-  assert.ok(
-    bodyLines < 500,
-    `SKILL.md body in ${skillDir} must be under 500 lines (current: ${bodyLines})`,
-  );
-
-  // 4. Windows paths check
-  assert.ok(
-    !body.includes('scripts\\') && !body.includes('reference\\'),
-    `SKILL.md in ${skillDir} must use forward slashes for cross-platform execution`,
-  );
-
-  // 5. Relative links validation in SKILL.md and any markdown files
-  const mdFiles = fs.readdirSync(skillPath).filter((f) => f.endsWith('.md'));
-  for (const mdFile of mdFiles) {
-    const mdContent = fs.readFileSync(path.join(skillPath, mdFile), 'utf8');
-    const linkRegex = /\]\((?!https?:|#|\/)([^)\s#]+\.md)(#[^)]*)?\)/g;
-    let linkMatch;
-    while ((linkMatch = linkRegex.exec(mdContent)) !== null) {
-      const targetRel = linkMatch[1];
-      assert.ok(
-        !targetRel.includes('../'),
-        `Link "${targetRel}" in ${skillDir}/${mdFile} must not navigate up; keep references 1 level deep`,
-      );
-      const targetFull = path.join(skillPath, targetRel);
-      assert.ok(
-        fs.existsSync(targetFull),
-        `Relative markdown link "${targetRel}" in ${skillDir}/${mdFile} must resolve to an existing file`,
-      );
+  // 3. SKILL.md size and the documents next to it
+  const bodyLines = body.split('\n').length;
+  assert.ok(bodyLines <= 110, `${skill}/SKILL.md has ${bodyLines} lines; move details to a reference file (limit: 110)`);
+  const documents = tracked.filter((f) => f.startsWith(`${skill}/`) && f.endsWith('.md'));
+  for (const file of documents) {
+    const md = read(file);
+    for (const [, target] of withoutCode(md).matchAll(/\]\(([^)\s]+)\)/g)) {
+      if (/^[a-z]+:/i.test(target)) continue;
+      const [relative, anchor] = target.split('#');
+      const linked = path.posix.join(path.posix.dirname(file), relative);
+      if (!file.endsWith('README.md')) assert.doesNotMatch(relative, /\//, `${file}: "${target}" must be in the skill folder, one level deep`);
+      assert.ok(!relative || fs.existsSync(path.join(ROOT_DIR, linked)), `${file}: "${target}" does not exist`);
+      if (anchor) assert.ok(headingIds(relative ? read(linked) : md).includes(anchor), `${file}: no heading for "${target}"`);
     }
-
-    // 6. Large reference files (>100 lines) must have a table of contents
-    const totalLines = mdContent.split(/\r?\n/).length;
-    if (totalLines > 100 && mdFile !== 'README.md' && mdFile !== 'SKILL.md') {
-      assert.ok(
-        mdContent.includes('## Contents') || mdContent.includes('## Table of Contents'),
-        `${skillDir}/${mdFile} has ${totalLines} lines (>100) and must include a table of contents (## Contents)`,
-      );
+    for (const [, script] of md.matchAll(/<skill-dir>\/([\w./-]+)/g)) {
+      const at = [skill, ''].some((dir) => fs.existsSync(path.join(ROOT_DIR, dir, script)));
+      assert.ok(at, `${file}: <skill-dir>/${script} does not exist`);
+    }
+    assert.doesNotMatch(md, /node <skill-dir>/, `${file}: put the script path in double quotes`);
+    assert.doesNotMatch(md, /(scripts|references?)\\/, `${file}: use forward slashes in paths`);
+    if (!/(README|SKILL)\.md$/.test(file) && md.split('\n').length > 100) {
+      assert.match(md, /^## Contents$/m, `${file} has more than 100 lines and needs a "## Contents"`);
     }
   }
 
-  // 6b. Evaluation rubric check (evals/<skill>.json)
-  const evalPath = path.join(ROOT_DIR, 'evals', `${skillDir}.json`);
-  assert.ok(fs.existsSync(evalPath), `Evaluation rubric evals/${skillDir}.json must exist`);
-  const evalData = JSON.parse(fs.readFileSync(evalPath, 'utf8'));
-  assert.ok(Array.isArray(evalData) && evalData.length >= 3, `evals/${skillDir}.json must contain at least 3 evaluation scenarios`);
+  // 4. Scripts: Node.js built-ins only, and the same flags in --help and in the documentation
+  const scripts = tracked.filter((f) => f.startsWith(`${skill}/`) && /\.(js|mjs)$/.test(f));
+  for (const file of scripts) {
+    for (const [, id] of read(file).matchAll(/(?:\brequire\(|\bimport\(|^import (?:[^'"\n]* from )?)['"]([^'"]+)['"]/gm)) {
+      assert.ok(id.startsWith('.') || builtinModules.includes(id.replace(/^node:/, '')), `${file}: "${id}" is not a Node.js built-in`);
+    }
+  }
+  const documented = read(skill, FLAG_DOCS[skill] || 'REFERENCE.md');
+  // The flag columns of the option tables, or every code span where there is no table
+  const rows = (documented.match(/^\| `-.*/gm) || []).map((row) => flagsIn(row.split(/(?<!\\)\|/).slice(1, 3).join(' ')));
+  const mentioned = rows.length > 0 ? rows.flat() : (documented.match(/`[^`\n]+`/g) || []).flatMap(flagsIn);
+  const commands = scripts.filter((f) => /^[\w-]+\/scripts\/(?!test_)\w+\.js$/.test(f));
+  const inHelp = new Set();
+  for (const script of commands) {
+    for (const flag of helpFlags(script)) {
+      inHelp.add(flag);
+      assert.ok(mentioned.includes(flag), `${script}: "${flag}" is in --help but not in the documentation`);
+    }
+  }
+  const code = commands.map((f) => read(f)).join('');
+  for (const [main, ...aliases] of rows) {
+    assert.ok(inHelp.has(main), `${skill}: the documentation lists "${main}", which no --help has`);
+    for (const flag of aliases) assert.ok(code.includes(`'${flag}'`), `${skill}: the documentation lists "${flag}", which no script reads`);
+  }
 
-  console.log(`  ✓ ${skillDir}: frontmatter, conciseness (${bodyLines} lines), links, 1-level references & evals verified`);
+  // 5. Evals: one case that shows when the skill loads, and one that shows what it does
+  const cases = tracked.filter((f) => /^evals\/cases\/[\w-]+\/case\.yaml$/.test(f)).map((f) => ({ name: f.split('/')[2], yaml: read(f) }));
+  assert.ok(cases.some((c) => c.yaml.includes(`name: fires-${skill}`)), `${skill} has no trigger case in evals/cases`);
+  assert.ok(cases.some((c) => c.yaml.includes(`tags: [behaviour, ${skill}]`)), `${skill} has no behaviour case in evals/cases`);
+
+  console.log(`  ✓ ${skill}: description, ${bodyLines} lines, ${documents.length} documents, ${commands.length} commands, evals`);
 }
 
-// 7. CLI flags parity checks between scripts and documentation
-console.log('  Verifying script CLI flags parity with documentation...');
+// 6. The skills that read a spec ship the same tree printer
+assert.strictEqual(read('figma-to-code/scripts/inspect_spec.js'), read('figma-to-spec/scripts/inspect_spec.js'), 'figma-to-code and figma-to-spec must ship the same inspect_spec.js');
 
-// 7a. figma-extractor
-const extractorHelpFlags = extractHelpFlags(path.join(ROOT_DIR, 'figma-extractor', 'scripts', 'fetch_figma.js'));
-const extractorRefContent = fs.readFileSync(path.join(ROOT_DIR, 'figma-extractor', 'REFERENCE.md'), 'utf8');
-for (const flag of extractorHelpFlags) {
-  assert.ok(
-    extractorRefContent.includes(flag),
-    `Flag "${flag}" from fetch_figma.js --help must be documented in figma-extractor/REFERENCE.md`,
-  );
-}
-
-// 7b. figma-to-code
-const toCodeHelpFlags = extractHelpFlags(path.join(ROOT_DIR, 'figma-to-code', 'scripts', 'fetch_figma.js'));
-const toCodeRefContent = fs.readFileSync(path.join(ROOT_DIR, 'figma-to-code', 'REFERENCE.md'), 'utf8');
-for (const flag of toCodeHelpFlags) {
-  assert.ok(
-    toCodeRefContent.includes(flag),
-    `Flag "${flag}" from fetch_figma.js --help must be documented in figma-to-code/REFERENCE.md`,
-  );
-}
-
-// 7c. figma-to-code read_design.js, the only script SKILL.md runs to read a design
-for (const flag of extractHelpFlags(path.join(ROOT_DIR, 'figma-to-code', 'scripts', 'read_design.js'))) {
-  assert.ok(toCodeRefContent.includes(flag), `Flag "${flag}" from read_design.js --help must be documented in figma-to-code/REFERENCE.md`);
-}
-
-// 7d. figma-to-spec analyze_spec.js & fetch_figma.js
-const toSpecRefContent = fs.readFileSync(path.join(ROOT_DIR, 'figma-to-spec', 'REFERENCE.md'), 'utf8');
-const analyzerHelpFlags = extractHelpFlags(path.join(ROOT_DIR, 'figma-to-spec', 'scripts', 'analyze_spec.js'));
-for (const flag of analyzerHelpFlags) {
-  assert.ok(
-    toSpecRefContent.includes(flag),
-    `Flag "${flag}" from analyze_spec.js --help must be documented in figma-to-spec/REFERENCE.md`,
-  );
-}
-const toSpecFetchHelpFlags = extractHelpFlags(path.join(ROOT_DIR, 'figma-to-spec', 'scripts', 'fetch_figma.js'));
-for (const flag of toSpecFetchHelpFlags) {
-  assert.ok(
-    toSpecRefContent.includes(flag),
-    `Flag "${flag}" from figma-to-spec/scripts/fetch_figma.js --help must be documented in figma-to-spec/REFERENCE.md`,
-  );
-}
-
-// 7e. generate-meta-repo copy_templates.js
-const metaRepoBlueprintContent = fs.readFileSync(path.join(ROOT_DIR, 'generate-meta-repo', 'blueprint.md'), 'utf8');
-const copyTemplatesHelpFlags = extractHelpFlags(path.join(ROOT_DIR, 'generate-meta-repo', 'scripts', 'copy_templates.js'));
-for (const flag of copyTemplatesHelpFlags) {
-  assert.ok(
-    metaRepoBlueprintContent.includes(flag),
-    `Flag "${flag}" from generate-meta-repo/scripts/copy_templates.js --help must be documented in generate-meta-repo/blueprint.md`,
-  );
-}
-
-// 8. The skills that read a spec ship the same tree printer
-const [printer, printerCopy] = ['figma-to-code', 'figma-to-spec'].map((s) => fs.readFileSync(path.join(ROOT_DIR, s, 'scripts', 'inspect_spec.js')));
-assert.ok(printer.equals(printerCopy), 'figma-to-code and figma-to-spec must ship the same inspect_spec.js');
-
-// 9. The three fetchers extract a design the same way. Only their command lines differ.
-const extraction = (skill) => fs.readFileSync(path.join(ROOT_DIR, skill, 'scripts', 'fetch_figma.js'), 'utf8').split('// CLI Argument Parsing')[0];
+// 7. The three fetchers extract a design the same way. Only their command lines differ.
+const extraction = (skill) => read(skill, 'scripts', 'fetch_figma.js').split('// CLI Argument Parsing')[0];
 for (const skill of ['figma-to-spec', 'figma-to-code']) {
   assert.ok(extraction(skill) === extraction('figma-extractor'), `${skill} and figma-extractor must share the code of fetch_figma.js above "CLI Argument Parsing"`);
 }
+console.log('  ✓ shared scripts are equal in every skill that ships them');
 
-console.log('  ✓ CLI flags parity: 100% of executable flags are documented across reference and skill files.');
-console.log('\nResults: All agent skills conform to Anthropic Agent Skills best practices.\n');
+// 8. The repository itself
+for (const file of tracked) {
+  assert.doesNotMatch(file, /(^|\/)(demos?|playground)\//, `${file}: demo folders stay out of git`);
+  if (/(^|\/)test_\w+\.js$/.test(file)) assert.ok(pkg.scripts.test.includes(`node ${file}`), `npm test does not run ${file}`);
+}
+assert.ok(!pkg.dependencies, 'the package must have no dependencies');
+console.log('  ✓ npm test runs every test file, no demo folder is tracked, no dependency');
+
+console.log('\nResults: All agent skills conform to the rules in AGENTS.md.\n');

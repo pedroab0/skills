@@ -164,6 +164,17 @@ assert.ok(mdOutput.includes('`Avatar`'));
 assert.ok(mdOutput.includes('`FILL`'));
 assert.ok(!mdOutput.includes('`IMAGE'), 'an image is not a color');
 
+assert.ok(mdOutput.includes('- **Root**: `FRAME Checkout Summary 400x520, col, '), 'the overview describes the root');
+assert.ok(mdOutput.includes('> Source: `spec.json` | Dimensions: `400×520px` | Figma File: `ABC123XYZ` (Node `10:20`)'));
+assert.match(mdOutput, /- \*\*Spacing Tokens\*\*: `spacing\/md` \(16px\) ×1, `spacing\/lg` \(24px\) ×1\n- \*\*Radius Tokens\*\*: `radii\/lg` \(12px\) ×1, `radii\/full` \(24px\) ×1\n- \*\*Effects\*\*: /);
+assert.match(mdOutput, /\| Layer \| Dimensions \| Scale Mode \| Corner Radius \|\n\|[^\n]*\n\| `Avatar` \| `48×48px` \| `FILL` \| `radii\/full` \(24px\) \|\n/);
+for (const [padding, expected] of [[[8, 8, 8, 8], '8px'], [[8, 16, 8, 16], '8px 16px'], [[8, 16, 4, 16], '8px 16px 4px 16px'], [[0, 0, 0, 8], '0px 0px 0px 8px']]) {
+  const [top, right, bottom, left] = padding;
+  const { tokens } = analyzeSpec({ name: 'Box', type: 'FRAME', padding: { top, right, bottom, left }, paddingToken: 'space' });
+  assert.strictEqual(tokens.spacing.get('space').value, expected);
+}
+assert.ok(formatMarkdownSpec(analyzeSpec({ name: 'Box', type: 'FRAME' })).includes('_No bound spacing, radius tokens, or effects detected._'));
+
 // The headings of the finished spec. Only what the design cannot say is left to the agent, and marked.
 assert.deepStrictEqual(mdOutput.match(/^## .*/gm), [
   '## 1. Overview', '## 2. Functional & Content Breakdown', '## 3. Layout & Structure Tree', '## 4. Component Inventory',
@@ -334,6 +345,9 @@ try {
   assert.strictEqual(runAnalyzer(['checkout', '-m', '--force', '-o']).status, 0);
   assert.ok(!fs.readFileSync(defaultOutMdPath, 'utf8').includes('USER EDIT'));
 
+  assert.strictEqual(runAnalyzer(['checkout', '-m', '-o', 'docs/ui/checkout.md']).status, 0);
+  assert.ok(fs.existsSync(path.join(tmpDir, 'docs', 'ui', 'checkout.md')), 'the folder is created');
+
   // CLI --json
   const jsonOut = execSync(`node "${scriptPath}" checkout --json`, {
     cwd: tmpDir,
@@ -367,4 +381,4 @@ try {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
 
-console.log('\nResults: 12/12 figma-to-spec analyzer tests passed.\n');
+console.log('\nResults: all figma-to-spec analyzer tests passed.\n');

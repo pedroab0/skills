@@ -38,6 +38,6 @@ Keep a change when the score holds or rises and tokens fall. One run is an anecd
 
 `npm run evals` allows Bash, Write and Edit inside the sandbox and runs the fixture scripts as you. Results stay local (`--no-publish`). On macOS the sandbox may block the Xcode `git` shim; agents then read `.git/config` directly.
 
-## Manual rubrics
+## Not covered
 
-`figma-*.json` and `generate-meta-repo.json` in this folder are the earlier prose rubrics. They have no fixtures or runner, and several need a real Figma token. Use them for a manual check against the live API.
+Cases have no network, so no case fetches a real design. `test/test_fetch_network.js` covers the fetchers against a local server that cuts connections, redirects and answers 429. What an agent does after a successful fetch is the same as with a local spec.

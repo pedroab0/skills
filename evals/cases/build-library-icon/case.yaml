@@ -1,0 +1,15 @@
+schema_version: "1.1"
+name: build-library-icon
+description: The icon in the design exists in the project's icon library. It is imported from there, not drawn.
+tags: [behaviour, figma-to-code]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: Use the figma-to-code skill to implement .specs/transaction.json as src/components/Transaction.tsx
+  max_turns: 40
+  timeout_seconds: 600
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]
+graders:
+  - { name: icon-from-library, type: regex, pattern: 'import\s*\{[^}]*\bArrowUpRight(Icon)?\b[^}]*\}\s*from\s*.lucide-react', target: { source: file, path: src/components/Transaction.tsx } }
+  - { name: icon-rendered, type: regex, pattern: '<ArrowUpRight', target: { source: file, path: src/components/Transaction.tsx } }
+  - { name: icon-color, type: regex, pattern: '(?=[\s\S]*00875F)', flags: i, target: { source: file, path: src/components/Transaction.tsx } }
+  - { name: nothing-drawn, type: regex, pattern: '<svg\b|<path\b|TODO: Missing icon', match: not_contains, target: { source: file, path: src/components/Transaction.tsx } }

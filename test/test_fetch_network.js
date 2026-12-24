@@ -15,6 +15,12 @@ const requests = []; // { skill, host, url, token }
 const scopeFixed = new Set(); // skills whose token may read the variables of file "var403"
 const node = { document: { id: '1:2', name: 'Card', type: 'FRAME' }, components: {}, componentSets: {} };
 
+const variables = {
+  variables: { 'V:1': { name: 'color/brand', resolvedType: 'COLOR', variableCollectionId: 'C:1', valuesByMode: { m: { r: 1, g: 0, b: 0, a: 1 } } } },
+  variableCollections: { 'C:1': { defaultModeId: 'm' } },
+};
+const branded = { ...node, document: { ...node.document, fills: [{ type: 'SOLID', color: { r: 1, g: 0, b: 0, a: 1 }, boundVariables: { color: { type: 'VARIABLE_ALIAS', id: 'V:1' } } }] } };
+
 // The file key in the URL picks the behaviour.
 const server = http.createServer((req, res) => {
   const { url } = req;
@@ -39,6 +45,7 @@ const server = http.createServer((req, res) => {
     return json(200, { images: { '1:2': `https://img.example.com/${(url.match(/img(cut|down)/) || [])[1] || 'ok'}.png` } });
   }
   if (url.includes('/variables/')) {
+    if (url.includes('/vars/')) return json(200, { status: 200, meta: variables });
     if (url.includes('var403') && !scopeFixed.has(req.headers['x-skill'])) return json(403, {});
     return url.includes('var429') ? json(429, {}, { 'retry-after': '300' }) : json(200, { status: 200, meta: {} });
   }
@@ -46,7 +53,7 @@ const server = http.createServer((req, res) => {
   if (url.includes('/files/otherhost/')) return json(302, {}, { location: 'https://other.example.com/v1/files/ok/nodes?ids=1:2' });
   if (url.includes('/files/downgrade/')) return json(302, {}, { location: 'http://api.figma.com/v1/files/ok/nodes?ids=1:2' });
   if (url.includes('/files/samehost/')) return json(302, {}, { location: '/v1/files/ok/nodes?ids=1:2' });
-  return json(200, { name: 'File', nodes: { '1:2': node } });
+  return json(200, { name: 'File', nodes: { '1:2': url.includes('/files/vars/') ? branded : node } });
 });
 
 const preload = path.join(tmpDir, 'preload.js');
@@ -212,12 +219,26 @@ async function testSkill(skill) {
   }
 
   if (hasSpecFlag) {
+    // Token names reach the layers; the whole list of tokens only on request
+    const saveVars = async (...cliArgs) => {
+      assert.strictEqual((await run('vars', ...cliArgs, '--spec', './vars', '--force')).status, 0);
+      const saved = JSON.parse(read('vars.json'));
+      fs.unlinkSync(file('vars.json'));
+      return saved;
+    };
+    const tokens = { colors: { 'color/brand': '#FF0000' }, spacing: {}, radii: {}, typography: {}, other: {} };
+    const plain = await saveVars('1:2');
+    assert.deepStrictEqual([plain.node.fills[0].token, plain.tokens], ['color/brand', undefined]);
+    assert.deepStrictEqual((await saveVars('1:2', '--include-tokens')).tokens, tokens);
+    assert.deepStrictEqual(await saveVars('--tokens'), { fileKey: 'vars', tokens });
+
     // Reusing that spec later repeats the warning
     assert.ok((await run('var429', '1:2', '--spec', 'limited')).out.includes('token names are missing'));
 
     // The spec survives a failed image download
     const specImageCut = await run('imgcut', '1:2', '--spec', 'withimage', '-i');
     assert.strictEqual(specImageCut.status, 0, specImageCut.out);
+    assert.ok(specImageCut.out.includes('Failed to download image preview'), specImageCut.out);
     assert.strictEqual(JSON.parse(read('.specs/withimage.json')).node.name, 'Card');
     assert.deepStrictEqual(fs.readdirSync(file('.specs')).sort(), ['limited.json', 'withimage.json']);
 

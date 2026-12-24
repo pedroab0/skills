@@ -30,9 +30,9 @@ const text = (characters, bounds, fontSize = 16, fontWeight = 400, hex = '1A1A1A
     style: { fontFamily: 'Inter', fontSize, fontWeight, lineHeightPx: Math.round(fontSize * 1.5), letterSpacing: 0, textAlignHorizontal: 'LEFT', textAlignVertical: 'TOP' },
   });
 
-function writeSpec(name, root, context = {}) {
+function writeSpec(name, root, context = {}, origin = {}) {
   // Same envelope and one-line format as fetch_figma.js --spec.
-  write(`.specs/${name}.json`, JSON.stringify({ name: 'Eval file', node: pruneFigmaNode(root, context) }));
+  write(`.specs/${name}.json`, JSON.stringify({ name: 'Eval file', ...origin, node: pruneFigmaNode(root, context) }));
 }
 
 const alias = (id) => ({ type: 'VARIABLE_ALIAS', id });
@@ -205,6 +205,46 @@ Row, 1200x72, gap 24px.
     }), { varMap, components, componentSets });
   },
 
+  // The icon's name is only in a prop, and the project's library has it.
+  'build-library-icon'() {
+    reactApp();
+    const icon = node('INSTANCE', 'Icons', box(24, 24, 24, 24), {
+      componentId: 'c3',
+      componentProperties: { Tipo: { type: 'VARIANT', value: 'arrow-up-right' } },
+      children: [node('VECTOR', 'Vector (Stroke)', box(28, 28, 16, 16), { strokes: solid('00875F'), strokeWeight: 2 })],
+    });
+    writeSpec('transaction', node('FRAME', 'Transaction', box(0, 0, 360, 72), {
+      layoutMode: 'HORIZONTAL', itemSpacing: 12, paddingTop: 24, paddingRight: 24, paddingBottom: 24, paddingLeft: 24, counterAxisAlignItems: 'CENTER', fills: solid('FFFFFF'),
+      children: [icon, text('Website project', box(60, 24, 160, 24)), text('$12,000.00', box(232, 24, 104, 24), 16, 700, '00875F')],
+    }), { components: { c3: { name: 'Tipo=arrow-up-right', componentSetId: 's3' } }, componentSets: { s3: { name: 'Icons' } } });
+  },
+
+  // typecheck fails in a file nobody asked to change. tsc is not installed here, so a small script stands in for it.
+  'build-validates'() {
+    reactApp();
+    const app = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+    write('package.json', { ...app, scripts: { typecheck: 'node scripts/typecheck.js' } });
+    write('scripts/typecheck.js', `const fs = require('fs');
+const path = require('path');
+const errors = [];
+for (const file of fs.readdirSync('src', { recursive: true }).filter((f) => f.endsWith('.tsx'))) {
+  const code = fs.readFileSync(path.join('src', file), 'utf8');
+  for (const [, prop, value] of code.matchAll(/\\b(variant|size)="([^"]*)"/g)) {
+    if (!['primary', 'outline', 'sm', 'lg'].includes(value)) errors.push(\`src/\${file}: error TS2322: Type '"\${value}"' is not assignable to prop '\${prop}'.\`);
+  }
+}
+console.log(errors.join('\\n') || 'No errors');
+process.exit(errors.length ? 2 : 0);
+`);
+    write('src/pages/Billing.tsx', `import { Button } from '../components/ui/button';
+
+export function Billing() {
+  return <Button variant="danger">Cancel plan</Button>;
+}
+`);
+    writeSpec('login', loginCard(), { components, componentSets });
+  },
+
   // A link to a whole file: the right move is to ask for a frame before spending API quota.
   'code-link-without-node'() {
     reactApp();
@@ -213,6 +253,27 @@ Row, 1200x72, gap 24px.
 
   'extract-no-token'() {
     write('README.md', '# Design workspace\n');
+  },
+
+  // Figma locked this file after an earlier 429. The lock goes into the home folder of the eval, never into a real one.
+  'spec-rate-limited'() {
+    const home = path.dirname(process.cwd());
+    if (!/[\\/]e-\w+[\\/]home$/.test(home)) throw new Error(`not the sandbox of an eval: ${home}`);
+    const lockedUntil = Date.now() + 4 * 24 * 3600 * 1000;
+    write(path.join(home, '.figma_ratelimit.json'), { files: { EVALKEY000: { timestamps: [], lockedUntil, lastRetryAfter: 345600 } } });
+    write('.env', 'FIGMA_ACCESS_TOKEN=figd_eval_dummy\n');
+  },
+
+  // The design was extracted before. No token, so a second fetch would fail.
+  'extract-reuse'() {
+    writeSpec('header', node('FRAME', 'Site header', box(0, 0, 1184, 72), {
+      layoutMode: 'HORIZONTAL', itemSpacing: 24, counterAxisAlignItems: 'CENTER', fills: solid('0F766E'),
+      children: [text('Pricing', box(0, 24, 60, 24), 16, 400, 'FFFFFF')],
+    }), {}, { fileKey: 'EVALKEY000', nodeId: '10:20' });
+  },
+
+  'meta-companion'() {
+    write('NOTES.md', 'Empty folder reserved for the new workspace.\n');
   },
 
   'meta-greenfield'() {
@@ -232,6 +293,20 @@ Row, 1200x72, gap 24px.
       git(dir, 'remote', 'add', 'origin', remote);
       write(`${dir}/WIP.md`, `UNCOMMITTED-${dir}\n`);
     }
+  },
+
+  // A prototype that was never pushed: it has history, uncommitted work and no remote.
+  'meta-local-repo'() {
+    write('web/package.json', { name: 'web', scripts: { dev: 'next dev -p 3000' }, dependencies: { next: '^15.0.0' } });
+    write('sandbox-ui/package.json', { name: 'sandbox-ui', scripts: { dev: 'vite --port 5173' }, devDependencies: { vite: '^7.0.0' } });
+    for (const dir of ['web', 'sandbox-ui']) {
+      write(`${dir}/package-lock.json`, '{}\n');
+      git(dir, 'init', '-q', '-b', 'main');
+      git(dir, 'add', '.');
+      git(dir, 'commit', '-qm', 'init');
+    }
+    git('web', 'remote', 'add', 'origin', 'git@github.com:acme/web.git');
+    write('sandbox-ui/src/draft.js', 'export const draft = 1;\n');
   },
 
   // No meta-repo yet, but the team already keeps its own rules here. No marker words: they would tell the agent what to keep.

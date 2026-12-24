@@ -4,6 +4,11 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+// The script keeps its rate limits in the home folder. A test must not touch the real one.
+const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'figma-test-home-'));
+process.env.HOME = process.env.USERPROFILE = testHome;
+process.on('exit', () => fs.rmSync(testHome, { recursive: true, force: true }));
+
 const {
   decodeEnvBuffer,
   loadEnv,

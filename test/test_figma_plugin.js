@@ -168,6 +168,49 @@ const layers = () => ({
   assert.strictEqual(formatTree(oddRest), oddTree);
   console.log('  ✓ rotated lines, logos with several colors and groups are the same from both sources');
 
+  // Which groups become one icon or one photo, and which keep their layers. `node` is the same for both sources.
+  const node = (type, name, size, extra, ...children) => ({ type, name, ...box(0, 0, ...size), ...extra, ...(children.length && { children }) });
+  const S = [40, 20];
+  const shape = (type, extra) => node(type, 'Part', [10, 10], { fills: solid, ...extra });
+  const image = shape('RECTANGLE', { fills: [{ type: 'IMAGE', scaleMode: 'FIT' }] });
+  const label = node('TEXT', 'Label', [10, 10], { characters: 'Hi' });
+  const button = { ...node('INSTANCE', 'Button', [10, 10], {}, label), mainComponent: { name: 'Button', parent: { type: 'PAGE', name: 'Page' } }, componentId: 'B' };
+  const svgExport = { exportSettings: [{ format: 'SVG' }] };
+  const rowLayout = { layoutMode: 'HORIZONTAL' };
+  const collapse = {
+    ...frame,
+    children: [
+      node('GROUP', 'Logo dots', S, {}, shape('ELLIPSE'), shape('ELLIPSE')),
+      node('GROUP', 'Dots', S, {}, shape('ELLIPSE'), shape('ELLIPSE')),
+      node('GROUP', 'Logo wall', [300, 20], {}, shape('ELLIPSE'), shape('ELLIPSE')),
+      node('FRAME', 'Icon badge', S, { ...rowLayout, fills: solid }, shape('VECTOR')),
+      node('GROUP', 'Icon row', S, {}, shape('VECTOR'), node('FRAME', 'Inner', S, rowLayout, shape('VECTOR'))),
+      node('GROUP', 'Icon with hidden text', S, {}, shape('VECTOR'), { ...label, visible: false }),
+      node('FRAME', 'Wordmark', S, svgExport, shape('VECTOR'), label),
+      node('FRAME', 'Wordmark with button', S, svgExport, shape('VECTOR'), node('GROUP', 'Inner', S, {}, label, button)),
+      node('FRAME', 'Photo', S, { cornerRadius: 8 }, image),
+      node('GROUP', 'Masked', S, {}, shape('RECTANGLE', { isMask: true }), node('GROUP', 'Inner', S, {}, image)),
+      node('GROUP', 'Things', S, {}, image),
+      node('FRAME', 'Photo row', S, rowLayout, image),
+      node('GROUP', 'Photo with button', S, {}, image, node('GROUP', 'Inner', S, {}, button)),
+      node('GROUP', 'Photo and button', S, {}, image, button),
+      node('RECTANGLE', 'Tab', S, { topLeftRadius: 4, topRightRadius: 4, bottomRightRadius: 0, bottomLeftRadius: 0, rectangleCornerRadii: [4, 4, 0, 0] }),
+      node('FRAME', 'Bar', S, { ...rowLayout, primaryAxisAlignItems: 'SPACE_BETWEEN', counterAxisAlignItems: 'CENTER' }, label),
+    ],
+  };
+  const { spec: collapsedPlugin } = await exportWithPlugin({ ...collapse, exportAsync: async () => new Uint8Array() });
+  const collapsed = formatTree(collapsedPlugin).replace(/ \| svg \S+/g, '');
+  assert.strictEqual(formatTree(pruneFigmaNode(collapse, { components: { B: { name: 'Button' } } })), collapsed);
+  assert.deepStrictEqual(collapsedPlugin.children.map((c) => `${c.name}: ${c.children ? 'layers' : c.type}`), [
+    'Logo dots: VECTOR', 'Dots: layers', 'Logo wall: layers', 'Icon badge: layers', 'Icon row: layers', 'Icon with hidden text: VECTOR',
+    'Wordmark: VECTOR', 'Wordmark with button: layers',
+    'Photo: FRAME', 'Masked: GROUP', 'Things: layers', 'Photo row: layers', 'Photo with button: layers', 'Photo and button: layers', 'Tab: RECTANGLE', 'Bar: layers',
+  ]);
+  for (const line of ['FRAME Photo 40x20 | @0,0 | fill IMAGE:FIT | r 8', 'GROUP Masked 40x20 | @0,0 | fill IMAGE:FIT', 'RECTANGLE Tab 40x20 | @0,0 | r 4 4 0 0', 'FRAME Bar 40x20 | @0,0 | row | justify SPACE_BETWEEN | items CENTER']) {
+    assert.ok(collapsed.includes(`  ${line}\n`), `${line}\n${collapsed}`);
+  }
+  console.log('  ✓ the same groups become one icon or one photo in both sources, and never when they hold text or components');
+
   const icon = (variant, svg) => ({
     type: 'INSTANCE', name: 'Icons', ...box(0, 0, 24, 24), componentProperties: { Tipo: { value: variant } },
     mainComponent: { name: `Tipo=${variant}`, parent: { type: 'COMPONENT_SET', name: 'Ícones' } },
@@ -202,6 +245,11 @@ const layers = () => ({
     ['my_card.svgs/clipped.svg', 'whole'],
   ]);
   assert.deepStrictEqual([svgs.failed, svgs.stale], [1, false]);
+  const empty = [];
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'figma-extractor', 'figma-plugin', 'code.js'), 'utf8'), {
+    figma: { showUI() {}, on() {}, currentPage: { selection: [] }, ui: { postMessage: (m) => empty.push(m.type) } }, __html__: '', console,
+  });
+  assert.deepStrictEqual(empty, ['NO_SELECTION']);
   const old = await askSvgs(exported.exportId - 1);
   assert.deepStrictEqual([old.stale, old.files.length], [true, 0]);
   console.log('  ✓ SVGs are named after the layer, shared by equal icons, and reported when they fail or the selection changed');

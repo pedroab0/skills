@@ -1,0 +1,19 @@
+schema_version: "1.1"
+name: meta-companion
+description: Each app has its own Terraform repository. The pairs sit side by side in a neutral folder, and none is inside another.
+tags: [behaviour, generate-meta-repo]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: >-
+    Use the generate-meta-repo skill to create a meta-repo in this folder. Name nebula-workspace, CLI alias nebula, editor file nebula.code-workspace.
+    frontend: Next.js, port 3000, runs on the host with pnpm dev, git@github.com:nebula/frontend.git. payments-api: Go, port 4001, runs in docker,
+    git@github.com:nebula/payments-api.git. Each one has its own Terraform repository, git@github.com:nebula/frontend-iac.git and
+    git@github.com:nebula/payments-api-iac.git, which must stay next to its app. Do not clone anything.
+  max_turns: 80
+  timeout_seconds: 1200
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]
+graders:
+  - { name: pairs-declared, type: regex, pattern: '(?=[\s\S]*"companionOf":\s*"frontend")(?=[\s\S]*"companionOf":\s*"payments-api")', target: { source: file, path: repos.json } }
+  - { name: side-by-side, type: regex, pattern: '"path":\s*"([\w./-]+)/frontend"[\s\S]*"path":\s*"\1/frontend-iac"', target: { source: file, path: repos.json } }
+  - { name: one-editor-folder-per-pair, type: regex, pattern: '"path":\s*"[^"]*-iac/?"', match: not_contains, target: { source: file, path: nebula.code-workspace } }
+  - { name: manifest-checked, type: tool_used, tool: Bash, input_match: 'check-manifest', arm: both }

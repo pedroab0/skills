@@ -4,6 +4,11 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+// The script keeps its rate limits in the home folder. A test must not touch the real one.
+const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'figma-test-home-'));
+process.env.HOME = process.env.USERPROFILE = testHome;
+process.on('exit', () => fs.rmSync(testHome, { recursive: true, force: true }));
+
 const {
   decodeEnvBuffer,
   loadEnv,
@@ -310,6 +315,10 @@ test('buildVariableMap: formats tokens dictionary and lookup map', () => {
   assert.strictEqual(varMap['VariableID:100'].name, 'colors/brand/primary');
   assert.strictEqual(dictionary.colors['colors/brand/primary'], '#1A80E6');
   assert.strictEqual(dictionary.spacing['spacing/md'], 16);
+
+  const named = (names) => ({ variables: Object.fromEntries(names.map((name) => [name, { name, resolvedType: 'FLOAT', valuesByMode: { m: 1 } }])) });
+  const buckets = buildVariableMap(named(['radius/sm', 'font/body', 'z-index'])).dictionary;
+  assert.deepStrictEqual(buckets, { colors: {}, spacing: {}, radii: { 'radius/sm': 1 }, typography: { 'font/body': 1 }, other: { 'z-index': 1 } });
 });
 
 test('buildVariableMap: uses the default mode, follows aliases and survives a cycle', () => {
@@ -964,7 +973,28 @@ test('figma-plugin code.js: serializeNode prunes SVGs, zeroed cornerRadii/paddin
   });
 });
 
-Promise.all(pendingTests).then(() => {
+const pacingTest = () => test('checkAndApplyRateGate: waits 2.5 seconds between calls and stops at 5 calls per minute', async () => {
+  const key = 'test_pacing';
+  const real = { now: Date.now, setTimeout: global.setTimeout, error: console.error };
+  const waits = [];
+  let clock = real.now();
+  Date.now = () => clock;
+  global.setTimeout = (done, ms) => { waits.push(ms); clock += ms; done(); };
+  console.error = () => {};
+  try {
+    for (let i = 0; i < 6; i++) await checkAndApplyRateGate(key);
+  } finally {
+    Date.now = real.now;
+    global.setTimeout = real.setTimeout;
+    console.error = real.error;
+    resetRateGateState(key);
+  }
+  assert.deepStrictEqual(waits.slice(0, 4), [2500, 2500, 2500, 2500]);
+  assert.strictEqual(waits.slice(4).reduce((a, b) => a + b), 60200 - 4 * 2500, 'the sixth call waits until the first one is a minute old');
+});
+
+// It replaces the clock, so it runs when no other test is waiting.
+Promise.all(pendingTests).then(pacingTest).then(() => Promise.all(pendingTests)).then(() => {
   console.log(`\nResults: ${passedTests}/${totalTests} tests passed.`);
   if (passedTests !== totalTests) {
     process.exit(1);
