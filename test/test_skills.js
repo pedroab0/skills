@@ -192,9 +192,11 @@ for (const flag of copyTemplatesHelpFlags) {
   );
 }
 
-// 8. The two builders ship the same tree printer
-const [inspector, inspectorCopy] = ['figma-node-builder', 'figma-to-code'].map((s) => fs.readFileSync(path.join(ROOT_DIR, s, 'scripts', 'inspect_spec.js')));
-assert.ok(inspector.equals(inspectorCopy), 'figma-node-builder and figma-to-code must ship the same inspect_spec.js');
+// 8. The two builders ship the same tree printer and SVG saver
+for (const file of ['inspect_spec.js', 'save_svgs.js']) {
+  const [script, copy] = ['figma-node-builder', 'figma-to-code'].map((s) => fs.readFileSync(path.join(ROOT_DIR, s, 'scripts', file)));
+  assert.ok(script.equals(copy), `figma-node-builder and figma-to-code must ship the same ${file}`);
+}
 
 console.log('  ✓ CLI flags parity: 100% of executable flags are documented across reference and skill files.');
 console.log('\nResults: All agent skills conform to Anthropic Agent Skills best practices.\n');

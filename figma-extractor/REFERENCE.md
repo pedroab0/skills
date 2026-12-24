@@ -66,6 +66,7 @@ Each node keeps only properties that differ from Figma defaults. Hidden layers a
 | `cornerRadius` / `cornerRadiusToken`, `cornerRadii` | Uniform or per-corner radius. |
 | `fills`, `strokes`, `effects`, `opacity` | Paints (hex `color` + optional `token`), borders, shadows/blurs. |
 | `characters`, `typography` | Text content and `fontFamily`, `fontSize`, `fontWeight`, `lineHeightPx`, `letterSpacing`, `textAlignHorizontal`, `textAlignVertical`. |
+| `svg` | Plugin exports only: file of the layer's SVG in the `.zip`, relative to the spec. |
 | `component`, `props` | Master component `name`/`variant` and normalized instance props. |
 | `children` | Child nodes. |
 | `image` | Present when `-i` was used: preview `path`, or `error`. |

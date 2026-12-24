@@ -13,7 +13,7 @@ const BUDGET = {
   'figma-extractor/SKILL.md': 1190,
   'figma-to-spec/SKILL.md': 1665,
   'figma-to-spec/REFERENCE.md': 1785, // read on every run, for the blueprint
-  'figma-node-builder/SKILL.md': 1680,
+  'figma-node-builder/SKILL.md': 1820,
   'figma-to-code/SKILL.md': 1790, // explains the tree, which replaces about 4,600 tokens of JSON per screen
   'generate-meta-repo/SKILL.md': 2085,
   'generate-meta-repo/blueprint.md': 5085, // read on every new workspace; the Makefile reports failures

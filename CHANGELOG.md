@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Missing icons and logos (`figma-node-builder`)**: When an icon is neither in the project nor in its icon library, the skill now asks once whether to save the missing SVGs as components, and leaves a TODO otherwise. The project's own icons still come first, and the agent never reads the SVG content. New `save_svgs.js` (offline, from the plugin's `.zip`).
+- **Figma plugin**: New `.svg` button that downloads the SVG of every icon and vector. The `All (.zip)` button includes them too, and now lists what goes into the archive. The plugin needs an update in Figma for this.
 - **Layer positions**: The Figma plugin and the fetcher (all three copies) now export `bounds.x` and `bounds.y`, the offset inside the parent, for layers that auto-layout does not place, and `layoutPositioning: "ABSOLUTE"`. The plugin needs an update in Figma for this; older exports still work, with a warning.
 - **`figma-to-code --tree`**: Prints the design as a compact tree, one line per layer in visual order. The skill now uses it instead of the JSON, which is about 6 times larger.
 

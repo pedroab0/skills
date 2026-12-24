@@ -161,6 +161,7 @@ Before proposing or committing any changes:
    - `figma-extractor/scripts/test_fetch_figma.js` (parsing, circuit breaker, AST, and plugin tests).
    - `figma-to-code/scripts/test_fetch_figma.js` (direct extraction tests).
    - `figma-node-builder/scripts/test_inspect_spec.js` (spec inspector tests).
+   - `figma-node-builder/scripts/test_save_svgs.js` (SVG to component conversion and its safety checks).
    - `figma-to-spec/scripts/test_analyze_spec.js` (spec analyzer & Markdown spec generator tests).
    - `generate-meta-repo/scripts/test_copy_templates.js` (template copier tests).
    - `test/test_figma_plugin.js` (plugin export against a fake Figma, compared with the REST extractor).

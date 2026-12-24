@@ -71,7 +71,11 @@ Follow the [Build rules](#build-rules), adapting syntax to the stack detected in
 4. **Icons and vectors** (`VECTOR` layers or icon instances, whose name may be in the props): normalize the name by stripping `icon/`, `ic_`, `ico-` (`icon/search` → `search`), then resolve in order:
    1. Local assets or components in `components/icons/`, `src/assets/`, or `public/` only (no repo-wide searches).
    2. The icon library installed in `package.json` (e.g. `import { Search } from 'lucide-react'`).
-   3. An accessible placeholder with a `TODO: Missing icon 'search'` comment. Never invent raw SVG `<path d="...">` coordinates.
+   3. For what is still missing and has `svg` in the tree, ask the user **once**, listing all of it, whether to save the SVGs in the project's icon or asset folder. Never open an SVG or the file it becomes: the output has the import and the color. If yes:
+      ```bash
+      node "<skill-dir>/scripts/save_svgs.js" .specs/<name>.json "logo=src/components/icons/Logo.tsx" "<svg>=<file>"
+      ```
+   4. Without a yes, or without `svg`: an accessible placeholder with a `TODO: Missing icon 'search'` comment. If nobody can answer now, build with the TODOs and end with the question. Never invent raw SVG `<path d="...">` coordinates.
 5. **Image fills** (`fill IMAGE`): apply only the spec styling (size, radius, `IMAGE:FILL` → `object-cover`, `IMAGE:FIT` → `object-contain`). Never fetch or invent image URLs:
    ```tsx
    {/* TODO: Add image source for 'User Avatar' (48x48) */}
@@ -90,6 +94,7 @@ Follow the [Build rules](#build-rules), adapting syntax to the stack detected in
 | `Roboto 16/26 700` | Family, size/line-height, weight. `font?`: the family is unknown, so use the project's. |
 | `colors/brand/primary=#1877F2` | Design token and its value. |
 | `= same as above, differs: ...` | Repeated item: every text in order, each followed by what changed. Build it from a data array. |
+| `svg logo` | Vector that can be saved as an SVG (rule 4). |
 
 ## Resolving `<skill-dir>`
 
