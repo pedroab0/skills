@@ -7,7 +7,7 @@ const { getAvailableSkills, parseFrontmatterField } = require('../bin/cli.js');
 console.log('--- Running Agent Skills Best-Practices Linter & Parity Tests ---');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const SKILL_DIRS = ['figma-extractor', 'figma-to-spec', 'figma-node-builder', 'figma-to-code', 'generate-meta-repo'];
+const SKILL_DIRS = ['figma-extractor', 'figma-to-spec', 'figma-to-code', 'generate-meta-repo'];
 const RESERVED_WORDS = ['anthropic', 'claude'];
 
 function parseFrontmatter(filePath) {
@@ -43,7 +43,7 @@ function extractHelpFlags(scriptPath) {
 }
 
 const discoveredSkills = getAvailableSkills();
-assert.strictEqual(discoveredSkills.length, 5, 'Must discover all 5 skills');
+assert.strictEqual(discoveredSkills.length, 4, 'Must discover all 4 skills');
 
 for (const skillDir of SKILL_DIRS) {
   const skillPath = path.join(ROOT_DIR, skillDir);
@@ -155,14 +155,9 @@ for (const flag of toCodeHelpFlags) {
   );
 }
 
-// 7c. figma-node-builder inspect_spec.js
-const inspectorHelpFlags = extractHelpFlags(path.join(ROOT_DIR, 'figma-node-builder', 'scripts', 'inspect_spec.js'));
-const nodeBuilderSkillContent = fs.readFileSync(path.join(ROOT_DIR, 'figma-node-builder', 'SKILL.md'), 'utf8');
-for (const flag of inspectorHelpFlags) {
-  assert.ok(
-    nodeBuilderSkillContent.includes(flag),
-    `Flag "${flag}" from inspect_spec.js --help must be documented in figma-node-builder/SKILL.md`,
-  );
+// 7c. figma-to-code read_design.js, the only script SKILL.md runs to read a design
+for (const flag of extractHelpFlags(path.join(ROOT_DIR, 'figma-to-code', 'scripts', 'read_design.js'))) {
+  assert.ok(toCodeRefContent.includes(flag), `Flag "${flag}" from read_design.js --help must be documented in figma-to-code/REFERENCE.md`);
 }
 
 // 7d. figma-to-spec analyze_spec.js & fetch_figma.js
@@ -192,11 +187,9 @@ for (const flag of copyTemplatesHelpFlags) {
   );
 }
 
-// 8. The skills that read a spec ship the same tree printer, and the builders the same SVG saver
-for (const [file, skill] of [['inspect_spec.js', 'figma-to-code'], ['inspect_spec.js', 'figma-to-spec'], ['save_svgs.js', 'figma-to-code']]) {
-  const [script, copy] = ['figma-node-builder', skill].map((s) => fs.readFileSync(path.join(ROOT_DIR, s, 'scripts', file)));
-  assert.ok(script.equals(copy), `figma-node-builder and ${skill} must ship the same ${file}`);
-}
+// 8. The skills that read a spec ship the same tree printer
+const [printer, printerCopy] = ['figma-to-code', 'figma-to-spec'].map((s) => fs.readFileSync(path.join(ROOT_DIR, s, 'scripts', 'inspect_spec.js')));
+assert.ok(printer.equals(printerCopy), 'figma-to-code and figma-to-spec must ship the same inspect_spec.js');
 
 // 9. The three fetchers extract a design the same way. Only their command lines differ.
 const extraction = (skill) => fs.readFileSync(path.join(ROOT_DIR, skill, 'scripts', 'fetch_figma.js'), 'utf8').split('// CLI Argument Parsing')[0];

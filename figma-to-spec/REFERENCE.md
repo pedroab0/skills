@@ -116,7 +116,7 @@ The analyzer's tree, in a `text` code block.
 
 ### Implementation Checklist
 - [ ] Verify / create missing primitives and tokens
-- [ ] Implement layout and wire props using `figma-node-builder`
+- [ ] Implement layout and wire props using `figma-to-code`
 - [ ] Validate with project typecheck / lint
 ```
 

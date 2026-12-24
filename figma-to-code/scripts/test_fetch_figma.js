@@ -496,6 +496,7 @@ test('formatApiError: formats 429 error with exact retryAfter seconds and policy
   err.rateLimitType = 'tier_1';
 
   const res = formatApiError(err);
+  assert.match(res.error, /do not retry\. Without the API: .*Node JSON Extractor plugin/);
   assert.strictEqual(res.statusCode, 429);
   assert.strictEqual(res.isRateLimited, true);
   assert.strictEqual(res.retryAfter, 45);

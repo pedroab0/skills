@@ -1,6 +1,6 @@
 {
   "name": "pedroab0-skills",
   "description": "Agent Skills for Figma spec-driven UI work and meta-repo workspaces",
-  "skills": ["./figma-extractor", "./figma-to-spec", "./figma-node-builder", "./figma-to-code", "./generate-meta-repo"],
+  "skills": ["./figma-extractor", "./figma-to-spec", "./figma-to-code", "./generate-meta-repo"],
   "experimental": { "evals": "evals/cases" }
 }

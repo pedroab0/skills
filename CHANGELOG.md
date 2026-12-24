@@ -9,8 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **BREAKING: `figma-node-builder` is now part of `figma-to-code`**: One skill builds from an extracted spec (`.specs/*.json`, offline, no token) or from a Figma link. The two had the same rules and only differed in where the design came from. `--skill figma-node-builder` stops and points to `figma-to-code`, the `sdd` preset installs `figma-to-code` instead, and the installer lists old `figma-node-builder` copies so that you can delete them. It never deletes them.
+
 ### Added
-- **Missing icons and logos (`figma-node-builder`, `figma-to-code`)**: When an icon is neither in the project nor in its icon library, the skills now ask once whether to save the missing SVGs as components, and leave a TODO otherwise. The project's own icons still come first, and the agent never reads the SVG content. New `save_svgs.js` (offline, from the plugin's `.zip`) and `fetch_figma.js --svg` (one API call for all of them).
+- **Smaller models (`figma-to-code`)**: The skill now also loads when the request only names a file in `.specs/`, without mentioning Figma. Haiku used to open the file and start coding without it.
+- **`read_design.js` (`figma-to-code`)**: One command that takes a spec, a Figma link or nothing. A link to a frame that already has a spec in `.specs/` makes no API call (`--force` fetches it again), and a link to a whole file is refused instead of downloading all of it. API errors now say what to do next.
+- **Missing icons and logos (`figma-to-code`)**: When an icon is neither in the project nor in its icon library, the skill now asks once whether to save the missing SVGs as components, and leaves a TODO otherwise. The project's own icons still come first, and the agent never reads the SVG content. New `save_svgs.js`: offline from the plugin's `.zip`, or one API call for all of them from a link.
 - **Figma plugin**: New `.svg` button that downloads the SVG of every icon and vector. The `All (.zip)` button includes them too, and now lists what goes into the archive. The plugin needs an update in Figma for this.
 - **Layer positions**: The Figma plugin and the fetcher (all three copies) now export `bounds.x` and `bounds.y`, the offset inside the parent, for layers that auto-layout does not place, and `layoutPositioning: "ABSOLUTE"`. The plugin needs an update in Figma for this; older exports still work, with a warning.
 - **`figma-to-code --tree`**: Prints the design as a compact tree, one line per layer in visual order. The skill now uses it instead of the JSON, which is about 6 times larger.
@@ -22,14 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **npm package size**: The limit is now 200 kB instead of 150 kB. Each skill ships its own copy of the scripts so that it works alone.
 - **Border format in REST specs**: `strokes` is now a list with one entry per paint, as the plugin already wrote it. Older specs still work.
-- **Spec inspector (`figma-node-builder`)**: `inspect_spec.js` now prints that same tree, with every text, size, color and component, so the agent no longer reads the JSON as well. It replaces the terminal, `--markdown` and `--json` reports.
+- **Spec inspector**: `inspect_spec.js` now prints that same tree, with every text, size, color and component, so the agent no longer reads the JSON as well. It replaces the terminal, `--markdown` and `--json` reports.
 - **Node.js support**: The minimum is now Node.js 22. Versions 22, 24 and 26 are tested on Linux, macOS and Windows; 16, 18 and 20 are no longer supported. New meta-repo workspaces run their CI on Node 24.
 - **Installer (`bin/cli.js`)**: Unknown flags, missing values, unknown skill names and unknown answers to a prompt now stop with exit code 1 and install nothing. `--flag=value` and presets inside lists (`--skill sdd,generate-meta-repo`) now work.
-- **UI spec scaffold (`figma-to-spec`)**: `analyze_spec.js --markdown` now carries the same compact tree the builder skills read, with positions, alignment, borders, gradients and radii that were missing. The copy inventory lists every text in visual order instead of stopping at 120, icons inside a generic `Icons` component appear by name, and any list that is cut says `+N more`. The tree has no depth limit unless `--max-depth` is given. In `--json`, `treeLines` holds that tree, `typographyScale` is keyed by style, and colors list all their `values`.
+- **UI spec scaffold (`figma-to-spec`)**: `analyze_spec.js --markdown` now carries the same compact tree `figma-to-code` reads, with positions, alignment, borders, gradients and radii that were missing. The copy inventory lists every text in visual order instead of stopping at 120, icons inside a generic `Icons` component appear by name, and any list that is cut says `+N more`. The tree has no depth limit unless `--max-depth` is given. In `--json`, `treeLines` holds that tree, `typographyScale` is keyed by style, and colors list all their `values`.
 - **Spec analyzer (`figma-to-spec`)**: `--output` no longer replaces an existing file unless `--force` is passed, and never replaces its own input.
 - **Meta-repo templates (`generate-meta-repo`)**: `bootstrap.mjs` validates the manifest first, and moves existing clones to their pinned `ref`. `check-manifest.mjs` rejects a user or token in HTTPS remotes, and paths or refs that git or the shell could read as something else. Batch Makefile targets now fail when a repository fails. Existing workspaces keep their old copies: re-run `copy_templates.js --force` (it overwrites customized scripts) and update the `Makefile` to get these fixes.
 
 ### Fixed
+- **Image layers (`figma-to-code`)**: The skill told the agent to write `<img src="">`, which can make a browser request the page again. It now leaves an accessible placeholder with a TODO.
 - **`--shallow-instances`**: It deleted the copy inside instances when no prop carried it. That copy is now in `texts`, and a selected instance is no longer emptied.
 - **Shadows in plugin exports**: Every shadow came out opaque.
 - **Spec reuse (`--spec`)**: Reusing a saved spec needed a token. `-i` was ignored when the spec existed; it now downloads only the preview.

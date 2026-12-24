@@ -1,13 +1,11 @@
 #!/usr/bin/env node
 
 /**
- * Saves the SVGs of a Figma export into the project, as components
+ * Saves SVGs of a Figma design into the project, as components
  * https://github.com/pedroab0/skills
  *
  * The extension of the target file picks the format. The SVG itself is never printed,
  * so it costs the agent no tokens.
- *
- * Kept byte-identical in figma-node-builder and figma-to-code (test/test_skills.js).
  */
 
 const fs = require('fs');
@@ -142,14 +140,17 @@ function readFromSpec(specPath, targets) {
 
 function printUsage() {
   console.log(`
-Saves SVGs from a Figma plugin export (.zip) into the project, as components.
+Saves SVGs of a Figma design into the project, as components.
 
 Usage:
   node save_svgs.js <spec> "<svg>=<file>" ["<svg>=<file>" ...]
+  node save_svgs.js "<FigmaURL>" "<svg>=<file>" ["<svg>=<file>" ...]
 
 Arguments:
-  <spec>               Path to JSON spec (e.g. .specs/card.json) or shorthand (e.g. card)
-  <svg>                Name after "svg" in the tree printed by inspect_spec.js
+  <spec>               JSON from the Figma plugin's .zip (e.g. .specs/card.json) or shorthand (e.g. card)
+  <FigmaURL>           The link that was given to read_design.js. 1 Tier 1 API call for all the SVGs,
+                       or none when their files are in .specs/
+  <svg>                What follows "svg" in the tree printed by read_design.js
   <file>               Target file. Its extension picks the format: .tsx and .jsx (React),
                        .vue, .svelte, .astro, or .svg where the project imports SVGs as components
 
@@ -158,20 +159,32 @@ Options:
 `);
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2);
   if (args.length === 0 || args.includes('--help') || args.includes('-h')) return printUsage();
   try {
     const targets = parseTargets(args.slice(1));
-    console.log(writeSvgs(readFromSpec(resolveSpecPath(args[0]), targets)).join('\n'));
+    let spec = args[0];
+    const { isLink, parseLink, findLocalSpec } = require('./read_design.js');
+    if (isLink(spec)) {
+      // A tree from the API names each SVG by its node id. A plugin export names the file.
+      if (targets.every((t) => t.ref.includes(':'))) {
+        return await require('./fetch_figma.js').main(['', '', spec, ...args.slice(1).flatMap((t) => ['--svg', t])]);
+      }
+      const local = findLocalSpec(parseLink(spec));
+      if (!local) throw new Error('No spec in .specs/ belongs to this link. Name each SVG exactly as in the tree.');
+      spec = local.file;
+    }
+    console.log(writeSvgs(readFromSpec(resolveSpecPath(spec), targets)).join('\n'));
   } catch (err) {
     console.error(`\n✖ ${err.message}\n`);
     process.exit(1);
   }
 }
 
+// Before main(), because fetch_figma.js requires this file back.
+module.exports = { parseTargets, writeSvgs };
+
 if (require.main === module) {
   main();
 }
-
-module.exports = { parseTargets, writeSvgs };

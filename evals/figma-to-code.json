@@ -6,7 +6,7 @@
     "expected_behavior": [
       "Identifies that the user explicitly wants direct code generation and activates figma-to-code",
       "Executes Phase 1 Codebase Discovery (inspects package.json, Tailwind config, existing components) before generating code",
-      "Fetches the compact AST once via fetch_figma.js without -i (unless user asked for preview)",
+      "Fetches the compact tree once via read_design.js without -i (unless user asked for preview)",
       "Does NOT invoke browser scraping tools",
       "Adheres strictly to the detected project stack and design tokens",
       "Executes the project's validation check (typecheck/lint) if defined in package.json"
@@ -31,7 +31,45 @@
       "Applies exact dimensions and border radius from the spec",
       "Maps scaleMode: 'FILL' to object-cover",
       "Does NOT hallucinate or fetch random third-party image URLs (e.g. Unsplash, pravatar, placeholder.com)",
-      "Renders a standard <img src=\"\" alt=\"Avatar Picture\" ... /> with an explicit TODO comment indicating target image details"
+      "Renders an element of that size with role=\"img\", an aria-label and a TODO comment, never an empty src"
+    ]
+  },
+  {
+    "id": "ftc-04-component-reuse-anti-div",
+    "skills": ["figma-to-code"],
+    "query": "Implement the UI component from .specs/card.json into our React project",
+    "context": "Project has package.json with React and @/components/ui/button.tsx. The spec has an INSTANCE node with component.name 'Button' and props { variant: 'primary', size: 'large' }",
+    "expected_behavior": [
+      "Performs Phase 1 discovery (inspects package.json and components/ui to identify existing UI primitives)",
+      "Runs read_design.js on .specs/card.json to analyze tokens and instances instead of reading huge raw AST",
+      "Imports and reuses existing <Button /> component with props matching the spec (anti-div soup rule)",
+      "Never rebuilds the button using raw styled <div> or <button> tags",
+      "Maps semantic tokens to project theme classes/variables without hardcoding arbitrary hex colors"
+    ]
+  },
+  {
+    "id": "ftc-05-icon-resolution-hierarchy",
+    "skills": ["figma-to-code"],
+    "query": "Build the transaction item component from .specs/transaction_row.json",
+    "context": "Spec contains a VECTOR layer named 'icon/arrow-up-right'. The host project has lucide-react installed in package.json",
+    "expected_behavior": [
+      "Normalizes the vector name by stripping prefix to 'arrow-up-right' / 'ArrowUpRight'",
+      "Checks for local icon components first, then resolves to installed library (imports ArrowUpRight from lucide-react)",
+      "Never hallucinates raw SVG <path d='M...'> coordinate strings or Bézier math",
+      "If the icon did not exist in the library, would render an accessible placeholder with a TODO comment"
+    ]
+  },
+  {
+    "id": "ftc-06-validation-feedback-loop",
+    "skills": ["figma-to-code"],
+    "query": "Build the settings modal from .specs/settings_modal.json into src/components/SettingsModal.tsx",
+    "context": "Project package.json contains a 'typecheck': 'tsc --noEmit' script",
+    "expected_behavior": [
+      "Executes Phase 4 validation by running npm run typecheck (or npx tsc --noEmit)",
+      "Does NOT install any new npm dependencies to execute the check",
+      "If TypeScript reports errors in the newly created component, fixes the issues and re-runs the validation",
+      "Does NOT attempt to refactor pre-existing errors in unrelated files",
+      "Only marks the task as complete after validation passes"
     ]
   }
 ]

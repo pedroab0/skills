@@ -1,10 +1,10 @@
 schema_version: "1.1"
 name: build-screen
 description: Builds a screen whose root has no auto-layout and whose layers are listed out of visual order, reusing the host Button.
-tags: [behaviour, figma-node-builder]
+tags: [behaviour, figma-to-code]
 context: { scaffold_script: fixture.sh }
 execution:
-  prompt: Use the figma-node-builder skill to implement .specs/home.json as src/components/HomeScreen.tsx
+  prompt: Use the figma-to-code skill to implement .specs/home.json as src/components/HomeScreen.tsx
   max_turns: 40
   timeout_seconds: 600
   allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]

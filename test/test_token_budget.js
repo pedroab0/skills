@@ -9,19 +9,18 @@ const { parseFrontmatterField } = require('../bin/cli.js');
 // Ceilings are a ratchet: lower them when a change saves tokens, raise them only with a reason in the commit.
 // shortcut: tokens = chars / 4, which reads about 30% low for Claude; good for comparing versions, not for billing.
 const BUDGET = {
-  descriptions: 710, // all five, loaded in every session of every user
+  descriptions: 600, // all four, loaded in every session of every user
   'figma-extractor/SKILL.md': 1190,
   'figma-to-spec/SKILL.md': 1660,
   'figma-to-spec/REFERENCE.md': 1755, // read on every run, for the blueprint
-  'figma-node-builder/SKILL.md': 1900,
-  'figma-to-code/SKILL.md': 2030, // explains the tree, which replaces about 4,600 tokens of JSON per screen
+  'figma-to-code/SKILL.md': 1795, // explains the tree, which replaces about 4,600 tokens of JSON per screen
   'generate-meta-repo/SKILL.md': 2085,
   'generate-meta-repo/blueprint.md': 5085, // read on every new workspace; the Makefile reports failures
   'generate-meta-repo/entry-files.md': 4080, // read on every new workspace
 };
 // Script output for the build-screen eval workspace (10 nodes), produced by the current extractor.
 // analyze_spec carries the position, alignment and borders of every layer since it prints the tree of inspect_spec.
-const OUTPUT_BUDGET = { spec: 590, 'analyze_spec --markdown': 690, inspect_spec: 250 };
+const OUTPUT_BUDGET = { spec: 590, 'analyze_spec --markdown': 690, read_design: 250 };
 
 const ROOT = path.resolve(__dirname, '..');
 // git checks files out with CRLF on Windows; the extra character is not part of the budget.
@@ -47,7 +46,7 @@ try {
   const outputs = {
     spec: fs.readFileSync(path.join(dir, '.specs', 'home.json'), 'utf8'),
     'analyze_spec --markdown': node(path.join(ROOT, 'figma-to-spec', 'scripts', 'analyze_spec.js'), '.specs/home.json', '--markdown'),
-    inspect_spec: node(path.join(ROOT, 'figma-node-builder', 'scripts', 'inspect_spec.js'), '.specs/home.json'),
+    read_design: node(path.join(ROOT, 'figma-to-code', 'scripts', 'read_design.js'), '.specs/home.json'),
   };
   for (const [label, text] of Object.entries(outputs)) {
     assert.ok(text.trim(), `${label} printed nothing`);

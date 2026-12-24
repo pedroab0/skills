@@ -10,7 +10,7 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const { pruneFigmaNode } = require(path.join(ROOT, 'figma-extractor', 'scripts', 'fetch_figma.js'));
-const { formatTree } = require(path.join(ROOT, 'figma-node-builder', 'scripts', 'inspect_spec.js'));
+const { formatTree } = require(path.join(ROOT, 'figma-to-code', 'scripts', 'inspect_spec.js'));
 const MIXED = Symbol('figma.mixed');
 
 async function exportWithPlugin(node, names = {}) {

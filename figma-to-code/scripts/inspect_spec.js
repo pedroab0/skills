@@ -7,7 +7,7 @@
  * Prints a spec (.specs/*.json, from fetch_figma.js or the Figma plugin) as one line per
  * layer, in visual order, so the agent never has to load the JSON into context.
  *
- * Kept byte-identical in figma-node-builder, figma-to-code and figma-to-spec (test/test_skills.js).
+ * Kept byte-identical in figma-to-code and figma-to-spec (test/test_skills.js).
  */
 
 const fs = require('fs');
@@ -297,6 +297,17 @@ function dropMissingSvgs(node, dir) {
   kidsOf(node).forEach((kid) => dropMissingSvgs(kid, dir));
 }
 
+function describeSpecFile(specPath) {
+  const spec = JSON.parse(decodeTextBuffer(fs.readFileSync(specPath)));
+  const preview = specPath.replace(/\.json$/i, '.png');
+  dropMissingSvgs(spec.node || spec.document || spec, path.dirname(specPath));
+  const relative = (file) => path.relative(process.cwd(), file) || file;
+  return formatTree(spec, {
+    specPath: relative(specPath),
+    previewPath: preview !== specPath && fs.existsSync(preview) ? relative(preview) : null,
+  });
+}
+
 function printUsage() {
   console.log(`
 Prints a Figma spec as a compact tree: one line per layer, in visual order.
@@ -327,17 +338,7 @@ function main() {
   }
 
   try {
-    const specPath = resolveSpecPath(positional[0]);
-    const spec = JSON.parse(decodeTextBuffer(fs.readFileSync(specPath)));
-    const preview = specPath.replace(/\.json$/i, '.png');
-    dropMissingSvgs(spec.node || spec.document || spec, path.dirname(specPath));
-    const relative = (file) => path.relative(process.cwd(), file) || file;
-    console.log(
-      formatTree(spec, {
-        specPath: relative(specPath),
-        previewPath: preview !== specPath && fs.existsSync(preview) ? relative(preview) : null,
-      }),
-    );
+    console.log(describeSpecFile(resolveSpecPath(positional[0])));
   } catch (err) {
     console.error(`\n✖ ${err.message}\n`);
     process.exit(1);
@@ -358,4 +359,5 @@ module.exports = {
   describeTypography,
   inVisualOrder,
   formatTree,
+  describeSpecFile,
 };

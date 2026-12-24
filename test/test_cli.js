@@ -16,9 +16,9 @@ console.log('--- Running CLI & Installer Unit Tests ---');
 
 // 1. Skill Discovery & Frontmatter Parsing
 const skills = getAvailableSkills();
-assert.strictEqual(skills.length, 5, 'Should discover exactly 5 skills');
+assert.strictEqual(skills.length, 4, 'Should discover exactly 4 skills');
 const skillNames = skills.map((s) => s.name).sort();
-assert.deepStrictEqual(skillNames, ['figma-extractor', 'figma-node-builder', 'figma-to-code', 'figma-to-spec', 'generate-meta-repo']);
+assert.deepStrictEqual(skillNames, ['figma-extractor', 'figma-to-code', 'figma-to-spec', 'generate-meta-repo']);
 
 assert.strictEqual(
   parseFrontmatterField("---\nname: test\ndescription: 'Simple text with ''nested'' quotes'\n---\nBody", 'description'),
@@ -142,7 +142,7 @@ try {
   const listOutput = execSync('node ./bin/cli.js --list', { cwd: path.resolve(__dirname, '..'), encoding: 'utf8' });
   assert.ok(listOutput.includes('figma-extractor'));
   assert.ok(listOutput.includes('figma-to-spec'));
-  assert.ok(listOutput.includes('figma-node-builder'));
+  assert.ok(!listOutput.includes('figma-node-builder'), 'merged into figma-to-code');
   assert.ok(listOutput.includes('figma-to-code'));
   assert.ok(listOutput.includes('generate-meta-repo'));
   console.log('  ✓ cli --list: lists all available skills');
@@ -159,7 +159,6 @@ try {
     !fs.existsSync(path.join(destDir1, 'figma-to-spec', 'scripts', 'test_analyze_spec.js')),
     'Should exclude unit test files inside figma-to-spec',
   );
-  assert.ok(fs.existsSync(path.join(destDir1, 'figma-node-builder')));
   assert.ok(fs.existsSync(path.join(destDir1, 'generate-meta-repo')));
   assert.ok(
     !fs.existsSync(path.join(destDir1, 'generate-meta-repo', '.specs')),
@@ -172,9 +171,9 @@ try {
   execSync(`node ./bin/cli.js --dest "${destDir2}"`, { cwd: path.resolve(__dirname, '..'), input: '2\n', encoding: 'utf8' });
   assert.ok(fs.existsSync(path.join(destDir2, 'figma-extractor')));
   assert.ok(fs.existsSync(path.join(destDir2, 'figma-to-spec')));
-  assert.ok(fs.existsSync(path.join(destDir2, 'figma-node-builder')));
-  assert.ok(!fs.existsSync(path.join(destDir2, 'figma-to-code')));
-  console.log('  ✓ cli preset 2: [2] installs SDD suite (figma-extractor + figma-to-spec + figma-node-builder)');
+  assert.ok(fs.existsSync(path.join(destDir2, 'figma-to-code')));
+  assert.ok(!fs.existsSync(path.join(destDir2, 'generate-meta-repo')));
+  console.log('  ✓ cli preset 2: [2] installs SDD suite (figma-extractor + figma-to-spec + figma-to-code)');
 
   // 8. CLI non-TTY interactive selection preset 3 (figma-to-code only)
   const destDir3 = path.join(tmpDir, 'dest-3');
@@ -182,7 +181,6 @@ try {
   assert.ok(fs.existsSync(path.join(destDir3, 'figma-to-code')));
   assert.ok(!fs.existsSync(path.join(destDir3, 'figma-extractor')));
   assert.ok(!fs.existsSync(path.join(destDir3, 'figma-to-spec')));
-  assert.ok(!fs.existsSync(path.join(destDir3, 'figma-node-builder')));
   console.log('  ✓ cli preset 3: [3] installs figma-to-code only');
 
   // 9. CLI non-TTY interactive selection preset 4 (figma-extractor only)
@@ -199,34 +197,25 @@ try {
   assert.ok(fs.existsSync(path.join(destDir5Spec, 'figma-to-spec', 'SKILL.md')));
   assert.ok(fs.existsSync(path.join(destDir5Spec, 'figma-to-spec', 'REFERENCE.md')));
   assert.ok(!fs.existsSync(path.join(destDir5Spec, 'figma-extractor')));
-  assert.ok(!fs.existsSync(path.join(destDir5Spec, 'figma-node-builder')));
   console.log('  ✓ cli preset 5: [5] installs figma-to-spec only');
 
-  // 10. CLI non-TTY interactive selection preset 6 (figma-node-builder only)
-  const destDir6Builder = path.join(tmpDir, 'dest-6-builder');
-  execSync(`node ./bin/cli.js --dest "${destDir6Builder}"`, { cwd: path.resolve(__dirname, '..'), input: '6\n', encoding: 'utf8' });
-  assert.ok(fs.existsSync(path.join(destDir6Builder, 'figma-node-builder')));
-  assert.ok(!fs.existsSync(path.join(destDir6Builder, 'figma-to-code')));
-  assert.ok(!fs.existsSync(path.join(destDir6Builder, 'figma-to-spec')));
-  console.log('  ✓ cli preset 6: [6] installs figma-node-builder only');
-
-  // 10b. CLI non-TTY interactive selection preset 7 (generate-meta-repo only)
-  const destDir7 = path.join(tmpDir, 'dest-7');
-  execSync(`node ./bin/cli.js --dest "${destDir7}"`, { cwd: path.resolve(__dirname, '..'), input: '7\n', encoding: 'utf8' });
-  assert.ok(fs.existsSync(path.join(destDir7, 'generate-meta-repo', 'SKILL.md')));
-  assert.ok(fs.existsSync(path.join(destDir7, 'generate-meta-repo', 'blueprint.md')));
-  assert.ok(fs.existsSync(path.join(destDir7, 'generate-meta-repo', 'entry-files.md')));
-  assert.ok(fs.existsSync(path.join(destDir7, 'generate-meta-repo', 'reference.md')));
-  assert.ok(fs.existsSync(path.join(destDir7, 'generate-meta-repo', 'scripts', 'copy_templates.js')));
-  assert.ok(!fs.existsSync(path.join(destDir7, 'generate-meta-repo', 'scripts', 'test_copy_templates.js')));
-  assert.ok(fs.existsSync(path.join(destDir7, 'generate-meta-repo', 'templates', 'scripts', 'bootstrap.mjs')));
-  assert.ok(fs.existsSync(path.join(destDir7, 'generate-meta-repo', 'templates', 'scripts', 'run.mjs')));
-  assert.ok(fs.existsSync(path.join(destDir7, 'generate-meta-repo', 'templates', 'scripts', 'install-cli.mjs')));
-  assert.ok(fs.existsSync(path.join(destDir7, 'generate-meta-repo', 'templates', 'scripts', 'check-manifest.mjs')));
-  assert.ok(fs.existsSync(path.join(destDir7, 'generate-meta-repo', 'templates', 'meta-repo.yml')));
-  assert.ok(!fs.existsSync(path.join(destDir7, 'generate-meta-repo', '.specs')));
-  assert.ok(!fs.existsSync(path.join(destDir7, 'figma-to-code')));
-  console.log('  ✓ cli preset 7: [7] installs generate-meta-repo only');
+  // 10. CLI non-TTY interactive selection preset 6 (generate-meta-repo only)
+  const destDir6 = path.join(tmpDir, 'dest-6');
+  execSync(`node ./bin/cli.js --dest "${destDir6}"`, { cwd: path.resolve(__dirname, '..'), input: '6\n', encoding: 'utf8' });
+  assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'SKILL.md')));
+  assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'blueprint.md')));
+  assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'entry-files.md')));
+  assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'reference.md')));
+  assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'scripts', 'copy_templates.js')));
+  assert.ok(!fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'scripts', 'test_copy_templates.js')));
+  assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'templates', 'scripts', 'bootstrap.mjs')));
+  assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'templates', 'scripts', 'run.mjs')));
+  assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'templates', 'scripts', 'install-cli.mjs')));
+  assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'templates', 'scripts', 'check-manifest.mjs')));
+  assert.ok(fs.existsSync(path.join(destDir6, 'generate-meta-repo', 'templates', 'meta-repo.yml')));
+  assert.ok(!fs.existsSync(path.join(destDir6, 'generate-meta-repo', '.specs')));
+  assert.ok(!fs.existsSync(path.join(destDir6, 'figma-to-code')));
+  console.log('  ✓ cli preset 6: [6] installs generate-meta-repo only');
 
   // 11. CLI cancellation via 'q'
   const cancelOutput = execSync('node ./bin/cli.js', { cwd: path.resolve(__dirname, '..'), input: 'q\n', encoding: 'utf8' });
@@ -288,8 +277,8 @@ try {
   });
   assert.ok(fs.existsSync(path.join(kiroProjectDir, '.kiro', 'skills', 'figma-extractor', 'SKILL.md')));
   assert.ok(fs.existsSync(path.join(kiroProjectDir, '.kiro', 'skills', 'figma-to-spec', 'SKILL.md')));
-  assert.ok(fs.existsSync(path.join(kiroProjectDir, '.kiro', 'skills', 'figma-node-builder', 'SKILL.md')));
-  assert.ok(!fs.existsSync(path.join(kiroProjectDir, '.kiro', 'skills', 'figma-to-code')));
+  assert.ok(fs.existsSync(path.join(kiroProjectDir, '.kiro', 'skills', 'figma-to-code', 'SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(kiroProjectDir, '.kiro', 'skills', 'generate-meta-repo')));
 
   // Cursor rule install for figma-to-spec
   execSync(`node "${path.resolve(__dirname, '..', 'bin', 'cli.js')}" --agent cursor --skill figma-to-spec`, {
@@ -322,8 +311,8 @@ try {
   });
   assert.ok(fs.existsSync(path.join(codexProjectDir, '.agents', 'skills', 'figma-extractor', 'SKILL.md')));
   assert.ok(fs.existsSync(path.join(codexProjectDir, '.agents', 'skills', 'figma-to-spec', 'SKILL.md')));
-  assert.ok(fs.existsSync(path.join(codexProjectDir, '.agents', 'skills', 'figma-node-builder', 'SKILL.md')));
-  assert.ok(!fs.existsSync(path.join(codexProjectDir, '.agents', 'skills', 'figma-to-code')));
+  assert.ok(fs.existsSync(path.join(codexProjectDir, '.agents', 'skills', 'figma-to-code', 'SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(codexProjectDir, '.agents', 'skills', 'generate-meta-repo')));
 
   // Global install honoring CODEX_HOME via --agent codex-cli --skill figma-to-code --global
   execSync(`node "${path.resolve(__dirname, '..', 'bin', 'cli.js')}" --agent codex-cli --skill figma-to-code --global`, {
@@ -346,8 +335,8 @@ try {
   });
   assert.ok(fs.existsSync(path.join(claudeProjectDir, '.claude', 'skills', 'figma-extractor', 'SKILL.md')));
   assert.ok(fs.existsSync(path.join(claudeProjectDir, '.claude', 'skills', 'figma-to-spec', 'SKILL.md')));
-  assert.ok(fs.existsSync(path.join(claudeProjectDir, '.claude', 'skills', 'figma-node-builder', 'SKILL.md')));
-  assert.ok(!fs.existsSync(path.join(claudeProjectDir, '.claude', 'skills', 'figma-to-code')));
+  assert.ok(fs.existsSync(path.join(claudeProjectDir, '.claude', 'skills', 'figma-to-code', 'SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(claudeProjectDir, '.claude', 'skills', 'generate-meta-repo')));
 
   // Verify local .claude detection even when CLAUDE_CONFIG_DIR points to a non-existent dir
   const prevClaudeEnv = process.env.CLAUDE_CONFIG_DIR;
@@ -385,8 +374,8 @@ try {
   });
   assert.ok(fs.existsSync(path.join(opencodeProjectDir, '.opencode', 'skills', 'figma-extractor', 'SKILL.md')));
   assert.ok(fs.existsSync(path.join(opencodeProjectDir, '.opencode', 'skills', 'figma-to-spec', 'SKILL.md')));
-  assert.ok(fs.existsSync(path.join(opencodeProjectDir, '.opencode', 'skills', 'figma-node-builder', 'SKILL.md')));
-  assert.ok(!fs.existsSync(path.join(opencodeProjectDir, '.opencode', 'skills', 'figma-to-code')));
+  assert.ok(fs.existsSync(path.join(opencodeProjectDir, '.opencode', 'skills', 'figma-to-code', 'SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(opencodeProjectDir, '.opencode', 'skills', 'generate-meta-repo')));
 
   // Verify local .opencode detection even when OPENCODE_CONFIG_DIR points to a non-existent dir
   const prevOpencodeEnv = process.env.OPENCODE_CONFIG_DIR;
@@ -528,8 +517,8 @@ try {
 
   // --flag=value works, and presets can be mixed with names
   const inlineDest = path.join(tmpDir, 'inline');
-  execSync(`node ./bin/cli.js --skill=sdd,figma-to-code "--dest=${inlineDest}"`, { cwd: path.resolve(__dirname, '..'), encoding: 'utf8' });
-  assert.deepStrictEqual(fs.readdirSync(inlineDest).sort(), ['figma-extractor', 'figma-node-builder', 'figma-to-code', 'figma-to-spec']);
+  execSync(`node ./bin/cli.js --skill=sdd,figma-to-spec "--dest=${inlineDest}"`, { cwd: path.resolve(__dirname, '..'), encoding: 'utf8' });
+  assert.deepStrictEqual(fs.readdirSync(inlineDest).sort(), ['figma-extractor', 'figma-to-code', 'figma-to-spec']);
   assert.strictEqual(runClone(['--agent=claude', '--skill=all']).status, 0);
   assert.deepStrictEqual(fs.readdirSync(sandboxHome), ['.claude'], '--agent=claude must install for Claude only');
   assert.ok(fs.existsSync(path.join(sandboxHome, '.claude', 'skills', 'figma-to-code', 'SKILL.md')));
@@ -559,6 +548,38 @@ try {
   assert.ok(!blocked.stdout.includes('Done!'));
   assert.ok(blocked.stderr.includes('1 of 1 installs failed'));
   console.log('  ✓ failures: a failed install exits 1 without "Done!"');
+
+  // 23. figma-node-builder became part of figma-to-code: old copies are named, and never touched
+  const mergedHome = path.join(tmpDir, 'merged-home');
+  const mergedProject = path.join(tmpDir, 'merged-project');
+  const oldCopies = [
+    path.join(mergedHome, '.claude', 'skills', 'figma-node-builder'),
+    path.join(mergedProject, '.cursor', 'skills', 'figma-node-builder'),
+    path.join(mergedProject, '.cursor', 'rules', 'figma-node-builder.mdc'),
+  ];
+  for (const dir of oldCopies.slice(0, 2)) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), 'old');
+  }
+  fs.mkdirSync(path.dirname(oldCopies[2]), { recursive: true });
+  fs.writeFileSync(oldCopies[2], 'old');
+  const mergedOptions = { cwd: mergedProject, env: { ...sandboxEnv, HOME: mergedHome, USERPROFILE: mergedHome } };
+  const migrated = runClone(['--skill', 'all', '--agent', 'claude'], mergedOptions);
+  assert.strictEqual(migrated.status, 0, migrated.stderr);
+  assert.ok(migrated.stdout.includes('figma-node-builder is now part of figma-to-code'), migrated.stdout);
+  for (const copy of oldCopies) {
+    assert.ok(migrated.stdout.includes(path.join(path.basename(path.dirname(path.dirname(copy))), path.basename(path.dirname(copy)), path.basename(copy))), `${copy} must be listed`);
+    assert.ok(fs.existsSync(copy), `${copy} must not be deleted`);
+  }
+  // A symlink install points at a folder that no longer exists
+  fs.symlinkSync(path.join(tmpDir, 'gone'), path.join(relinkDest, 'figma-node-builder'), 'junction');
+  assert.ok(runClone(['--skill', 'all', '--dest', relinkDest]).stdout.includes('is now part of'), 'a broken symlink is an old copy too');
+  assert.ok(!runClone(['--skill', 'all', '--dest', path.join(tmpDir, 'fresh')]).stdout.includes('figma-node-builder'), 'nobody else sees the notice');
+  const byOldName = runClone(['--skill', 'figma-node-builder', '--dest', path.join(tmpDir, 'by-old-name')]);
+  assert.strictEqual(byOldName.status, 1);
+  assert.ok(byOldName.stdout.includes('--skill figma-to-code'), byOldName.stdout);
+  assert.ok(!fs.existsSync(path.join(tmpDir, 'by-old-name')));
+  console.log('  ✓ migration: lists old figma-node-builder copies, deletes nothing, and refuses the old name');
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

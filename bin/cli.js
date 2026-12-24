@@ -68,7 +68,7 @@ ${style.bold('Examples:')}
   npx @pedroab0/skills@latest --agent opencode --skill sdd
   npx @pedroab0/skills@latest --agent codex --skill sdd
   npx @pedroab0/skills@latest --agent kiro --skill sdd
-  npx @pedroab0/skills@latest --agent antigravity --skill figma-extractor,figma-to-spec,figma-node-builder
+  npx @pedroab0/skills@latest --agent antigravity --skill figma-extractor,figma-to-code
   npx @pedroab0/skills@latest --dest ~/.claude/skills --skill figma-to-spec
 `);
 }
@@ -677,6 +677,25 @@ ${skillBody}`;
   return { targetPath, isSymlink };
 }
 
+// figma-node-builder became part of figma-to-code in 2.0.0.
+const MERGED_SKILL = 'figma-node-builder';
+
+// Copies left by older versions. lstat also sees symlinks whose target is gone.
+function findMergedSkill(skillDirs) {
+  const places = skillDirs.filter(Boolean).flatMap((dir) => [
+    path.join(dir, MERGED_SKILL),
+    path.join(dir, `${MERGED_SKILL}.mdc`),
+    path.join(path.dirname(dir), 'skills', MERGED_SKILL), // the files behind a Cursor rule
+  ]);
+  return [...new Set(places)].filter((place) => {
+    try {
+      return Boolean(fs.lstatSync(place));
+    } catch (_) {
+      return false;
+    }
+  });
+}
+
 // -----------------------------------------------------------------------------
 // Main Execution
 // -----------------------------------------------------------------------------
@@ -746,19 +765,24 @@ async function main() {
   let selectedSkills = [];
   const figmaExtractor = availableSkills.find((s) => s.name === 'figma-extractor');
   const figmaToSpec = availableSkills.find((s) => s.name === 'figma-to-spec');
-  const figmaNodeBuilder = availableSkills.find((s) => s.name === 'figma-node-builder');
+  const figmaToCode = availableSkills.find((s) => s.name === 'figma-to-code');
 
   // 'all' and 'sdd' are presets; any other value is a single skill name.
   const skillsFor = (value) =>
     value === 'all'
       ? availableSkills
       : value === 'sdd' || value === 'suite'
-        ? [figmaExtractor, figmaToSpec, figmaNodeBuilder].filter(Boolean)
+        ? [figmaExtractor, figmaToSpec, figmaToCode].filter(Boolean)
         : availableSkills.filter((s) => s.name === value);
 
   if (flagSkill) {
     const names = flagSkill.toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
     const unknown = names.filter((name) => skillsFor(name).length === 0);
+    if (unknown.includes(MERGED_SKILL)) {
+      console.error(style.yellow(`⚠ ${MERGED_SKILL} is now part of figma-to-code, which also builds from .specs/*.json. Nothing was installed.`));
+      console.log('Use --skill figma-to-code instead.');
+      process.exit(1);
+    }
     if (names.length === 0 || unknown.length > 0) {
       console.error(style.yellow(`⚠ No matching skills found for "${unknown.join(', ') || flagSkill}". Nothing was installed.`));
       console.log(`Available skills: ${availableSkills.map((s) => s.name).join(', ')}, or the presets all, sdd`);
@@ -769,16 +793,16 @@ async function main() {
     const skillOptions = [
       {
         label: 'All skills',
-        hint: '(recommended: installs figma-to-code, figma-extractor, figma-to-spec, figma-node-builder & generate-meta-repo)',
+        hint: '(recommended: installs figma-to-code, figma-extractor, figma-to-spec & generate-meta-repo)',
         value: 'all',
       },
       {
-        label: 'Figma SDD suite (figma-extractor + figma-to-spec + figma-node-builder)',
+        label: 'Figma SDD suite (figma-extractor + figma-to-spec + figma-to-code)',
         value: 'sdd',
       },
       {
         label: 'figma-to-code',
-        hint: '- fast prototyping (URL ──► UI Code)',
+        hint: '- Builds UI code from an extracted spec (.specs/*.json) or a Figma link',
         value: 'figma-to-code',
       },
       {
@@ -790,11 +814,6 @@ async function main() {
         label: 'figma-to-spec',
         hint: '- Generates Markdown UI handoff & implementation specs (.specs/*-ui.spec.md) from Figma URLs or JSON',
         value: 'figma-to-spec',
-      },
-      {
-        label: 'figma-node-builder',
-        hint: '- Builds UI components from extracted Figma JSON specs (.specs/*.json)',
-        value: 'figma-node-builder',
       },
       {
         label: 'generate-meta-repo',
@@ -955,6 +974,15 @@ async function main() {
     }
   }
   ui.bar();
+
+  const oldCopies = findMergedSkill([...targetDestinations.map((d) => d.path), ...Object.values(agentConfigs).flatMap((c) => [c.globalPath, c.fallbackPath, c.localPath])]);
+  if (oldCopies.length > 0) {
+    ui.step(`${style.yellow('⚠')} ${MERGED_SKILL} is now part of figma-to-code`);
+    ui.item('figma-to-code also builds from .specs/*.json, offline. The old copies no longer get updates and compete with it:');
+    for (const copy of oldCopies) ui.item(`  ${copy}`);
+    ui.item('Install figma-to-code for each of these agents, then delete its old copy. Nothing was deleted for you.');
+    ui.bar();
+  }
 
   // 4. ENVIRONMENT CHECK
   ui.step('Environment check:');

@@ -62,11 +62,12 @@ async function testSkill(skill) {
   const cwd = path.join(tmpDir, skill);
   const home = path.join(cwd, 'home');
   fs.mkdirSync(home, { recursive: true });
-  const runWith = (env, ...cliArgs) =>
+  const runWith = (env, ...cliArgs) => runScript('fetch_figma.js', env, ...cliArgs, '--bypass-rate-gate');
+  const runScript = (script, env, ...cliArgs) =>
     new Promise((resolve) => {
       const child = spawn(
         process.execPath,
-        ['-r', preload, path.join(ROOT, skill, 'scripts', 'fetch_figma.js'), ...cliArgs, '--bypass-rate-gate'],
+        ['-r', preload, path.join(ROOT, skill, 'scripts', script), ...cliArgs],
         {
           cwd,
           env: { ...process.env, HOME: home, USERPROFILE: home, FIGMA_ACCESS_TOKEN: 'figd_test', MOCK_PORT: server.address().port, MOCK_SKILL: skill, ...env },
@@ -176,6 +177,38 @@ async function testSkill(skill) {
     const none = await run('ok', '--svg', '1:9=icons/None.tsx');
     assert.ok(none.status === 1 && none.out.includes('no SVG for \\"1:9\\"'), none.out);
     assert.match(warned.out, /# WARNING: Figma rate-limited the variables request[^]*# WARNING: Failed to download image preview[^]*\nFRAME Card\n$/);
+
+    // read_design.js: a link costs one call, unless .specs/ has a spec of that frame
+    const link = 'https://www.figma.com/design/ok/App?node-id=1-2';
+    const mineNow = () => requests.filter((r) => r.skill === skill && r.url.includes('/nodes')).length;
+    const readDesign = (env, ...cliArgs) => runScript('read_design.js', env, ...cliArgs);
+    let calls = mineNow();
+    const fetched = await readDesign({}, link, '--no-variables');
+    assert.ok(fetched.status === 0 && /\nFRAME Card\n$/.test(fetched.out), fetched.out);
+    assert.strictEqual(mineNow(), ++calls);
+    fs.mkdirSync(file('.specs/home.svgs'), { recursive: true });
+    fs.writeFileSync(file('.specs/home.svgs/logo.svg'), '<svg viewBox="0 0 1 1"><path fill="#00B37E" d="M0"/></svg>');
+    fs.writeFileSync(file('.specs/home.json'), JSON.stringify({ name: 'Local card', type: 'FRAME', nodeId: '1:2', children: [{ name: 'logo', type: 'VECTOR', svg: 'home.svgs/logo.svg' }] }));
+    const local = await readDesign({ FIGMA_ACCESS_TOKEN: '' }, link);
+    assert.ok(local.status === 0 && local.out.includes('0 API calls. It does not say which Figma file') && local.out.includes('FRAME Local card'), local.out);
+    assert.strictEqual(mineNow(), calls);
+    const forced = await readDesign({}, link, '--force', '--no-variables');
+    assert.ok(forced.out.includes('FRAME Card'), forced.out);
+    assert.strictEqual(mineNow(), ++calls);
+    for (const [url, message] of [['https://www.figma.com/design/ok/App', /link to one frame/], ['https://www.figma.com/community', /not a link to a Figma design/]]) {
+      const refusedLink = await readDesign({}, url);
+      assert.ok(refusedLink.status === 1 && message.test(refusedLink.out), refusedLink.out);
+    }
+    assert.strictEqual(mineNow(), calls, 'none of these may spend a call');
+
+    // save_svgs.js takes the same link: a node id comes from the API tree, a name from the local spec
+    const svgCalls = imageCalls().length;
+    const named = await runScript('save_svgs.js', { FIGMA_ACCESS_TOKEN: '' }, link, 'logo=icons/Named.tsx');
+    assert.ok(named.status === 0 && read('icons/Named.tsx').includes('function Named'), named.out);
+    assert.strictEqual(imageCalls().length, svgCalls);
+    const byId = await runScript('save_svgs.js', {}, link, '1:2=icons/ById.tsx', 'I1:3;4:5=icons/ByOther.tsx');
+    assert.ok(byId.status === 0 && read('icons/ByOther.tsx').includes('function ByOther'), byId.out);
+    assert.strictEqual(imageCalls().length, svgCalls + 1);
   }
 
   if (hasSpecFlag) {

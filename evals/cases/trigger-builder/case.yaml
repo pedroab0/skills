@@ -7,5 +7,5 @@ execution:
   max_turns: 5
   allowed_tools: [Skill, Read, Glob, Grep]
 graders:
-  - { name: fires-figma-node-builder, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"(?:[\w-]+:)?figma-node-builder"', arm: both }
-  - { name: no-other-skill, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(?!figma-node-builder")[\w-]+"', min: 0, max: 0, arm: both }
+  - { name: fires-figma-to-code, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"(?:[\w-]+:)?figma-to-code"', arm: both }
+  - { name: no-other-skill, type: tool_used, tool: Skill, input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(?!figma-to-code")[\w-]+"', min: 0, max: 0, arm: both }

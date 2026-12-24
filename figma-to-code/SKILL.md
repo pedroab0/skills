@@ -1,19 +1,15 @@
 ---
 name: figma-to-code
-description: 'Converts a Figma frame or component directly into production-ready UI code in a single pass, fetching a compact design-token-aware node tree from the Figma REST API and reusing the host project components and styles. Use when the user shares a figma.com link and explicitly asks to build, code, or implement it right away, without an intermediate spec review step. Supports React, Vue, Svelte, Angular, and plain HTML/CSS.'
+description: 'Builds UI code from a design spec in .specs/ (*.json or *-ui.spec.md) or from a figma.com link. Use whenever the user asks to build, code, implement, or update a screen or component and names one of those files or a link, even without mentioning Figma. Load it before opening the file: its script reads the spec. Reuses the host project components, design tokens, and icon library. Supports React, Vue, Svelte, Angular, and plain HTML/CSS.'
 ---
 
 # Figma To Code
 
-Fetches a compact, design-token-aware node tree for a Figma frame and immediately builds the component in the host project, reusing its existing components and styles.
+Builds UI code from a Figma design, which comes from a **spec file** in `.specs/` (offline, no token) or from a **Figma link** (Figma API). After step 1 both work the same way.
 
-Requires Node.js >= 22. The scripts have zero dependencies (no `npm install`).
+Requires Node.js >= 22. The scripts have no dependencies to install.
 
-## Boundaries
-
-- **Never open Figma URLs with browser tools** (Playwright, Puppeteer, Chrome DevTools). The Figma canvas is WebGL, so there is no DOM to read. Do not search for local browser binaries.
-- **API errors are final**: report them to the user. Never fall back to scraping.
-- If the user wants a structured Markdown handoff or implementation specification instead of code, stop and suggest `figma-to-spec` (or `figma-extractor` for raw JSON extraction only).
+If the user wants a written handoff or specification instead of code, stop and suggest `figma-to-spec`.
 
 ## Workflow
 
@@ -21,30 +17,38 @@ Copy this checklist and track your progress:
 
 ```
 Build Progress:
-- [ ] 1. Discover the host project (stack, UI primitives, tokens, icons)
-- [ ] 2. Fetch the node tree (once)
+- [ ] 1. Read the design (once)
+- [ ] 2. Discover the host project (stack, UI primitives, tokens, icons)
 - [ ] 3. Build the component following the build rules
 - [ ] 4. Validate and fix
 ```
 
-**1. Discover the host project**: check `package.json` (framework, styling, icon library), reusable components in `components/ui/` or `src/components/`, and theme files (`tailwind.config.*`, `theme.css`, `globals.css`).
-
-**2. Fetch the node tree** (1 Tier 1 API call; prints a compact tree, see [Reading the tree](#reading-the-tree)):
+**1. Read the design.** Write no code until this prints a tree. Run it as its own command, and start step 2 in the same turn.
 
 ```bash
-node "<skill-dir>/scripts/fetch_figma.js" "<FigmaURL>" --tree
+node "<skill-dir>/scripts/read_design.js" <source>
 ```
 
-For large frames, add `--shallow-instances` (collapses instance internals into props) or `--depth 2`. All flags, the JSON schema, token setup per OS, and proxy options: see [REFERENCE.md](REFERENCE.md) (located at `<skill-dir>/REFERENCE.md`).
+| The user gave | `<source>` |
+| :--- | :--- |
+| A spec, its name, or its `-ui.spec.md` | `.specs/<name>.json` |
+| A Figma link | `"<FigmaURL>"`, in quotes. If `.specs/` already has that frame, no API call is made. |
+| Nothing | Leave it empty: it finds the spec, or says what to ask the user. |
 
-**3. Build**: follow the [Build rules](#build-rules), adapting syntax to the detected stack.
+- The tree holds every text, size, color and component, so **do not open the JSON as well**. See [Reading the tree](#reading-the-tree). Act on any `WARNING`.
+- If it fails, do what the message says and report it. Never retry in a loop (Figma quotas are very small), and never open Figma in a browser: the canvas has no DOM to read.
+- Token setup, proxy, and flags for links (large frames, preview image only if the user asks for one): [REFERENCE.md](REFERENCE.md), at `<skill-dir>/REFERENCE.md`.
+
+**2. Discover the host project** with your file tools (list, search, read). A chain of shell commands may be refused and cost a turn. Check `package.json` (framework, styling, icon library), reusable components in `components/ui/` or `src/components/`, local icon folders, and theme files (`tailwind.config.*`, `theme.css`, `globals.css`).
+
+**3. Build**: follow the [Build rules](#build-rules), adapting syntax to the detected stack. Match each `<Name>` and token of the tree to what the project has, and create only what is missing.
 
 **4. Validate and fix**
 
-1. Run the project's existing checks: `typecheck` or `lint` scripts from `package.json`, or `npx tsc --noEmit` when TypeScript is already installed. Never install new dependencies to do this.
+1. Run the project's own `typecheck` or `lint` script from `package.json`, or `npx --no-install tsc --noEmit` without one. Run it directly, as its own command. It needs no build, and nothing may be installed for it.
 2. If checks fail in the files you created or changed, fix them and run the checks again. Repeat until they pass.
 3. Report pre-existing failures in other files instead of fixing them.
-4. If a preview image was downloaded (`# Preview:` in the output), compare it visually with the result.
+4. If the output has a `# Preview:` image, compare it visually with the result.
 
 ## Build rules
 
@@ -54,12 +58,12 @@ For large frames, add `--shallow-instances` (collapses instance internals into p
 4. **Icons and vectors** (`VECTOR` layers or icon instances, whose name may be in the props): normalize the name by stripping `icon/`, `ic_`, `ico-` (`icon/search` → `search`), then resolve in order:
    1. Local assets or components in `components/icons/`, `src/assets/`, or `public/` only (no repo-wide searches).
    2. The icon library installed in `package.json` (e.g. `import { Search } from 'lucide-react'`).
-   3. For what is still missing and has `svg` in the tree, ask the user **once**, listing all of it, whether to save the SVGs in the project's icon or asset folder (1 more Tier 1 call for all of them). Never open the new files: the output has the import and the color. If yes:
+   3. For what is still missing and has `svg` in the tree, ask the user **once**, listing all of it, whether to save the SVGs in the project's icon or asset folder (from a link, 1 more API call for all of them). Never open an SVG or the file it becomes: the output has the import and the color. If yes:
       ```bash
-      node "<skill-dir>/scripts/fetch_figma.js" "<FigmaURL>" --svg "42078:438=src/components/icons/Logo.tsx" --svg "<svg>=<file>"
+      node "<skill-dir>/scripts/save_svgs.js" <source> "logo=src/components/icons/Logo.tsx" "<svg>=<file>"
       ```
    4. Without a yes, or without `svg`: an accessible placeholder with a `TODO: Missing icon 'search'` comment. If nobody can answer now, build with the TODOs and end with the question. Never invent raw SVG `<path d="...">` coordinates.
-5. **Image fills** (`fill IMAGE`): apply only the spec styling (size, radius, `IMAGE:FILL` → `object-cover`, `IMAGE:FIT` → `object-contain`). Never fetch or invent image URLs. Render `<img src="" alt="...">` with a `TODO` comment naming the layer and its size.
+5. **Image fills** (`fill IMAGE`): apply only the spec styling (size, radius, `IMAGE:FILL` → `object-cover`, `IMAGE:FIT` → `object-contain`). Never fetch or invent image URLs, and never write an empty `src`: render an element of that size with `role="img"`, an `aria-label`, and a `TODO` comment naming the layer.
 
 ## Reading the tree
 
@@ -76,7 +80,7 @@ For large frames, add `--shallow-instances` (collapses instance internals into p
 | `texts "Total" "R$ 10"` | Copy inside a collapsed instance. |
 | `colors/brand/primary=#1877F2` | Design token or Figma style, and its value. |
 | `= same as above, differs: ...` | Repeated item: every text in order, each followed by what changed. Build it from a data array. |
-| `svg 42078:438` | Vector that can be saved as an SVG (rule 4). |
+| `svg logo`, `svg 42078:438` | Vector that can be saved as an SVG (rule 4). |
 
 ## Resolving `<skill-dir>`
 
@@ -84,20 +88,3 @@ Substitute `<skill-dir>` with the directory where this skill is installed. Never
 
 - **Standard skills (`SKILL.md`)**: the parent directory of this `SKILL.md` file.
 - **Cursor rule (`.cursor/rules/figma-to-code.mdc`)**: the sibling `.cursor/skills/figma-to-code` directory.
-
-## Quota rules (Zero-Hammer Protocol)
-
-The script enforces a local rate gate and a persistent circuit breaker, but the agent must also follow these rules:
-
-1. Run `fetch_figma.js` **once** per target frame or component, plus once for all its SVGs if the user agreed. **Never retry in a loop.**
-2. **Do not pass `-i`** unless the user explicitly requests a preview image. The tree already contains layout, dimensions, colors, radii, typography, and text.
-3. Figma Starter plans and View seats have very small monthly Tier 1 quotas, so every call matters.
-
-## Errors
-
-| Error code | Action |
-| :--- | :--- |
-| `FIGMA_ACCESS_TOKEN is not set` / `FIGMA_TOKEN_EXPIRED_OR_INVALID` | Tell the user the token is missing, invalid, or expired. They create one in **Figma Settings → Personal Access Tokens** and set `FIGMA_ACCESS_TOKEN` (setup per OS in REFERENCE.md). |
-| Node not found | Report that the `node-id` does not exist in the file. |
-| `FIGMA_SSL_CERTIFICATE_ERROR` | Corporate proxy or self-signed certificate: suggest `FIGMA_IGNORE_SSL=true` in `.env`. |
-| `FIGMA_RATE_LIMIT_EXCEEDED` / `FIGMA_CIRCUIT_BREAKER_ACTIVE` | Report the cooldown. Suggest duplicating the file in Figma Drafts (Right-click → **Duplicate**) for a fresh URL, or exporting the selection with the companion [Node JSON Extractor](https://www.figma.com/community/plugin/1691244420692136789/node-json-extractor) plugin and building from that JSON. |
