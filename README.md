@@ -82,7 +82,7 @@ flowchart TD
 
 For the Design & SDD workflow, you can extract specifications directly inside Figma Desktop without API tokens or rate limits using the companion [**Node JSON Extractor**](./figma-extractor/figma-plugin/README.md) plugin:
 * **Figma Community (Recommended)**: Install [**Node JSON Extractor** on Figma Community](https://www.figma.com/community/plugin/1691244420692136789/node-json-extractor) directly, or search for it under Figma Plugins.
-* **Manual Manifest Import (Local Backup)**: In Figma Desktop, go to **Plugins** $\rightarrow$ **Development** $\rightarrow$ **Import plugin from manifest...** and select `manifest.json` from `<skill-dir>/figma-extractor/figma-plugin/manifest.json`.
+* **Manual Manifest Import (Local Backup)**: In Figma Desktop, go to **Plugins** $\rightarrow$ **Development** $\rightarrow$ **Import plugin from manifest...** and select `manifest.json` from `figma-extractor/figma-plugin/manifest.json`.
 
 ---
 
@@ -170,7 +170,7 @@ done
 skills/
 ├── README.md                 # Curated skills repository catalog (this file)
 ├── AGENTS.md                 # Universal and domain-specific rules for AI agents
-├── CLAUDE.md                 # Quick commands & guidelines for Claude Code
+├── CLAUDE.md                 # Imports AGENTS.md for Claude Code
 ├── bin/                      # Multi-agent interactive CLI installer (npx @pedroab0/skills@latest)
 ├── generate-meta-repo/       # Domain: Architecture & Workspace Engineering
 ├── figma-extractor/          # Domain: Design & Spec-Driven Development (Step 1: Ingest)
@@ -184,13 +184,13 @@ skills/
 
 ## Adding New Skills
 
-When adding new skills to this curation:
-1. **Create dedicated directory**: `<skill-name>/`
-2. **Agent instructions (`SKILL.md`)**: Follow the Anthropic Agent Skills standard with YAML frontmatter (`name`, `description` starting with a 3rd-person singular present verb) and body under 500 lines.
-3. **Documentation (`README.md`)**: Provide clear documentation and manual execution flags.
-4. **Zero external dependencies**: Helper scripts in `scripts/` must strictly use Node.js built-ins (`fs`, `path`, `https`, `crypto`).
-5. **Testing & Parity**: Run `npm test` and `npm run pack:check` to ensure 100% test pass rate and package size under 200 kB.
-6. **Catalog update**: Register the new skill in `bin/cli.js` and this root `README.md`.
+1. Create `<skill-name>/` with a `SKILL.md`, a `README.md` for people, and scripts that use only Node.js built-ins.
+2. Add the folder to `files` in `package.json`, to `skills` in `.claude-plugin/plugin.json`, to the menus in `bin/cli.js` and to this README.
+3. Add its test files to the `test` script in `package.json`, and its ceilings to `test/test_token_budget.js`.
+4. Add at least two cases to `evals/cases/`: one that shows when the skill loads, and one that shows what it does. See [evals/README.md](evals/README.md).
+5. Run `npm test` and `npm run pack:check`. They report what is missing.
+
+The writing rules are in [AGENTS.md](AGENTS.md).
 
 ---
 
