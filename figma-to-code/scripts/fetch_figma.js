@@ -794,6 +794,7 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
         vecNode.fills = [typeof c0 === 'object' ? { type: 'SOLID', ...c0 } : { type: 'SOLID', color: c0 }];
       }
     }
+    if (options.svgIds && node.id) vecNode.svg = node.id;
     return vecNode;
   }
 
@@ -851,6 +852,7 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
       } else if (vecCheck.primaryFill) {
         pruned.fills = [vecCheck.primaryFill];
       }
+      if (options.svgIds && node.id) pruned.svg = node.id;
       return pruned;
     }
   }
@@ -1278,6 +1280,31 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
   return res;
 }
 
+async function saveFigmaSvgs(fileKey, svgs, headers, options = {}) {
+  const { parseTargets, writeSvgs } = require('./save_svgs.js');
+  const targets = parseTargets(svgs); // Fails before the API call when a target file is not usable
+  const ids = [...new Set(targets.map((t) => t.ref))];
+  const url = `https://api.figma.com/v1/images/${fileKey}?ids=${encodeURIComponent(ids.join(','))}&format=svg`;
+  const parsed = JSON.parse(await executeFigmaRequest(url, headers, fileKey, options));
+  if (parsed.err) throw new Error(`Figma Image API error: ${parsed.err}`);
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'figma-svg-'));
+  try {
+    const items = await Promise.all(
+      targets.map(async (target, i) => {
+        const imageUrl = parsed.images && parsed.images[target.ref];
+        if (!imageUrl) throw new Error(`Figma returned no SVG for "${target.ref}".`);
+        const tempPath = path.join(tempDir, `${i}.svg`);
+        await downloadBinaryFile(imageUrl, tempPath);
+        return { ...target, text: fs.readFileSync(tempPath, 'utf8') };
+      }),
+    );
+    return writeSvgs(items);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
 async function fetchFigmaImage(fileKey, nodeId, headers, targetPath, options = {}) {
   const scale = options.scale || 2;
   const format = options.format || 'png';
@@ -1329,6 +1356,7 @@ function parseArguments(argv) {
     includeTokens: false,
     includeIds: false,
     tree: false,
+    svgs: [],
     pretty: false,
     force: false,
     help: false,
@@ -1372,6 +1400,9 @@ function parseArguments(argv) {
       result.includeIds = true;
     } else if (arg === '--tree') {
       result.tree = true;
+    } else if (arg === '--svg') {
+      if (i + 1 >= args.length) continue;
+      result.svgs.push(args[++i]);
     } else if (arg === '--pretty') {
       result.pretty = true;
     } else if (arg === '--reset-circuit-breaker' || arg === '--reset-rate-gate') {
@@ -1424,6 +1455,8 @@ Options:
   --include-tokens             Include complete tokens dictionary in node output
   --include-ids                Keep Figma internal node IDs in pruned AST
   --tree                       Print a compact tree, one line per layer, instead of JSON (ignored with --raw)
+  --svg "<id>=<file>"          Save a vector layer as a component instead of printing the design. Repeat it to
+                               save several with the same Tier 1 call. <id> comes from "svg" in --tree
   --pretty                     Pretty-print JSON with 2-space indentation (default is minified)
   --raw                        Return full raw Figma API response (unpruned)
   --depth <number>             Traverse node tree down to specific depth
@@ -1501,6 +1534,13 @@ async function main() {
   const headers = getAuthHeaders(token);
 
   try {
+    // Mode: Save SVGs
+    if (config.svgs.length > 0) {
+      const saved = await saveFigmaSvgs(config.fileKey, config.svgs, headers, { bypassRateGate: config.bypassRateGate });
+      console.log(saved.join('\n'));
+      return;
+    }
+
     // Mode: Tokens Only
     if (config.tokensOnly) {
       const varsMeta = await fetchFigmaVariables(config.fileKey, headers, {
@@ -1541,6 +1581,7 @@ async function main() {
       noVariables: config.noVariables,
       includeTokens: config.includeTokens,
       includeIds: config.includeIds,
+      svgIds: config.tree,
       bypassRateGate: config.bypassRateGate,
     });
 

@@ -139,6 +139,7 @@ node figma-to-code/scripts/fetch_figma.js "<FigmaURL>" -i --shallow-instances
 | `--include-tokens` | | Bundle complete design tokens dictionary alongside the node tree. |
 | `--include-ids` | | Retain Figma internal node IDs in the returned output. |
 | `--tree` | | Print a compact tree, one line per layer in visual order, instead of JSON (about 6 times smaller). |
+| `--svg "<id>=<file>"` | | Save a vector layer (its ID is in the tree) as a component. Repeat it to save several with one API call. |
 | `--pretty` | | Format output with readable 2-space indentation (default is compact single-line JSON). |
 | `--raw` | | Return full unpruned Figma API response without filtering. |
 | `--depth <number>` | | Limit node tree traversal depth (e.g., `--depth 2` for top-level layout only). |

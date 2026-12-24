@@ -54,7 +54,11 @@ For large frames, add `--shallow-instances` (collapses instance internals into p
 4. **Icons and vectors** (`VECTOR` layers or icon instances, whose name may be in the props): normalize the name by stripping `icon/`, `ic_`, `ico-` (`icon/search` → `search`), then resolve in order:
    1. Local assets or components in `components/icons/`, `src/assets/`, or `public/` only (no repo-wide searches).
    2. The icon library installed in `package.json` (e.g. `import { Search } from 'lucide-react'`).
-   3. An accessible placeholder with a `TODO: Missing icon 'search'` comment. Never invent raw SVG `<path d="...">` coordinates.
+   3. For what is still missing and has `svg` in the tree, ask the user **once**, listing all of it, whether to save the SVGs in the project's icon or asset folder (1 more Tier 1 call for all of them). Never open the new files: the output has the import and the color. If yes:
+      ```bash
+      node "<skill-dir>/scripts/fetch_figma.js" "<FigmaURL>" --svg "42078:438=src/components/icons/Logo.tsx" --svg "<svg>=<file>"
+      ```
+   4. Without a yes, or without `svg`: an accessible placeholder with a `TODO: Missing icon 'search'` comment. If nobody can answer now, build with the TODOs and end with the question. Never invent raw SVG `<path d="...">` coordinates.
 5. **Image fills** (`fill IMAGE`): apply only the spec styling (size, radius, `IMAGE:FILL` → `object-cover`, `IMAGE:FIT` → `object-contain`). Never fetch or invent image URLs. Render `<img src="" alt="...">` with a `TODO` comment naming the layer and its size.
 
 ## Reading the tree
@@ -69,6 +73,7 @@ For large frames, add `--shallow-instances` (collapses instance internals into p
 | `Roboto 16/26 700` | Family, size/line-height, weight. `font?`: the family is unknown, so use the project's. |
 | `colors/brand/primary=#1877F2` | Design token and its value. |
 | `= same as above, differs: ...` | Repeated item: every text in order, each followed by what changed. Build it from a data array. |
+| `svg 42078:438` | Vector that can be saved as an SVG (rule 4). |
 
 ## Resolving `<skill-dir>`
 
@@ -81,7 +86,7 @@ Substitute `<skill-dir>` with the directory where this skill is installed. Never
 
 The script enforces a local rate gate and a persistent circuit breaker, but the agent must also follow these rules:
 
-1. Run `fetch_figma.js` **once** per target frame or component. **Never retry in a loop.**
+1. Run `fetch_figma.js` **once** per target frame or component, plus once for all its SVGs if the user agreed. **Never retry in a loop.**
 2. **Do not pass `-i`** unless the user explicitly requests a preview image. The tree already contains layout, dimensions, colors, radii, typography, and text.
 3. Figma Starter plans and View seats have very small monthly Tier 1 quotas, so every call matters.
 
