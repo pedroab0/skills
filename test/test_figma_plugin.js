@@ -149,6 +149,7 @@ const layers = () => ({
   ];
   assert.deepStrictEqual(formatTree(richPlugin).replace(/ \| svg \S+/g, '').split('\n').slice(1), expected);
   assert.deepStrictEqual(formatTree(richRest).split('\n').slice(1), expected);
+  assert.strictEqual(richPlugin.nodeId, '1:2');
   console.log('  ✓ gradients, borders, tokens, styles, sizing, shadows and mixed text are the same from both sources');
 
   const icon = (variant, svg) => ({

@@ -12,6 +12,7 @@ console.log('--- Running Figma Fetch Network Tests ---');
 const ROOT = path.resolve(__dirname, '..');
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'figma-network-'));
 const requests = []; // { skill, host, url, token }
+const scopeFixed = new Set(); // skills whose token may read the variables of file "var403"
 const node = { document: { id: '1:2', name: 'Card', type: 'FRAME' }, components: {}, componentSets: {} };
 
 // The file key in the URL picks the behaviour.
@@ -38,6 +39,7 @@ const server = http.createServer((req, res) => {
     return json(200, { images: { '1:2': `https://img.example.com/${(url.match(/img(cut|down)/) || [])[1] || 'ok'}.png` } });
   }
   if (url.includes('/variables/')) {
+    if (url.includes('var403') && !scopeFixed.has(req.headers['x-skill'])) return json(403, {});
     return url.includes('var429') ? json(429, {}, { 'retry-after': '300' }) : json(200, { status: 200, meta: {} });
   }
   if (url.includes('/files/cut/')) return cutMidBody();
@@ -60,14 +62,14 @@ async function testSkill(skill) {
   const cwd = path.join(tmpDir, skill);
   const home = path.join(cwd, 'home');
   fs.mkdirSync(home, { recursive: true });
-  const run = (...cliArgs) =>
+  const runWith = (env, ...cliArgs) =>
     new Promise((resolve) => {
       const child = spawn(
         process.execPath,
         ['-r', preload, path.join(ROOT, skill, 'scripts', 'fetch_figma.js'), ...cliArgs, '--bypass-rate-gate'],
         {
           cwd,
-          env: { ...process.env, HOME: home, USERPROFILE: home, FIGMA_ACCESS_TOKEN: 'figd_test', MOCK_PORT: server.address().port, MOCK_SKILL: skill },
+          env: { ...process.env, HOME: home, USERPROFILE: home, FIGMA_ACCESS_TOKEN: 'figd_test', MOCK_PORT: server.address().port, MOCK_SKILL: skill, ...env },
         },
       );
       let out = '';
@@ -75,6 +77,7 @@ async function testSkill(skill) {
       child.stderr.on('data', (d) => (out += d));
       child.on('close', (status) => resolve({ status, out }));
     });
+  const run = (...cliArgs) => runWith({}, ...cliArgs);
   const file = (name) => path.join(cwd, name);
   const read = (name) => fs.readFileSync(file(name), 'utf8');
   const hasSpecFlag = skill !== 'figma-to-code';
@@ -118,10 +121,40 @@ async function testSkill(skill) {
   const gate = JSON.parse(fs.readFileSync(path.join(home, '.figma_ratelimit.json'), 'utf8'));
   assert.ok(gate.files.var429.lockedUntil > Date.now());
 
+  // "Not supported" is remembered to save calls, but --tokens asks again after the token is fixed
+  const variableCalls = () => requests.filter((r) => r.skill === skill && r.url.includes('/var403/variables')).length;
+  await run('var403', '1:2');
+  await run('var403', '1:2');
+  assert.strictEqual(variableCalls(), 1);
+  scopeFixed.add(skill);
+  assert.strictEqual((await run('var403', '--tokens')).status, 0);
+  await run('var403', '1:2');
+  assert.strictEqual(variableCalls(), 3);
+
   // An image redirected to http is refused too
   const imageDowngrade = await run('imgdown', '1:2', '-i', '-o', 'down.png');
   assert.ok(imageDowngrade.out.includes('Refusing to follow a redirect'), imageDowngrade.out);
   assert.ok(!fs.existsSync(file('down.png')));
+
+  if (hasSpecFlag) {
+    // A saved spec is reused without a token, but never for another design
+    await run('ok', '1:2', '--spec', 'saved/reuse');
+    const saved = JSON.parse(read('saved/reuse.json'));
+    assert.deepStrictEqual([saved.fileKey, saved.nodeId], ['ok', '1:2']);
+    const mineNow = () => requests.filter((r) => r.skill === skill);
+    const calls = mineNow().length;
+    const reused = await runWith({ FIGMA_ACCESS_TOKEN: '' }, 'ok', '1:2', '--spec', 'saved/reuse');
+    assert.ok(reused.status === 0 && reused.out.includes('Reusing local'), reused.out);
+    for (const other of [['other', '1:2'], ['ok', '7:7'], ['ok'], ['ok', '1:2', '--tokens']]) {
+      const conflict = await run(...other, '--spec', 'saved/reuse');
+      assert.ok(conflict.status === 1 && conflict.out.includes('SPEC_NAME_CONFLICT'), conflict.out);
+    }
+    assert.strictEqual(mineNow().length, calls, 'none of these may spend a call');
+    // Only the preview is missing: fetch the preview, not the design
+    assert.strictEqual((await run('ok', '1:2', '--spec', 'saved/reuse', '-i')).status, 0);
+    assert.deepStrictEqual(mineNow().slice(calls).map((r) => r.url.split('?')[0]), ['/v1/images/ok', '/ok.png']);
+    assert.strictEqual(read('saved/reuse.png'), 'NEW-IMAGE');
+  }
 
   if (!hasSpecFlag) {
     // --tree replaces the JSON, but keeps the preview path and both warnings

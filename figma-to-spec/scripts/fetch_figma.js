@@ -1163,8 +1163,8 @@ async function executeFigmaRequest(url, headers, fileKey, options = {}) {
 
 async function fetchFigmaVariables(fileKey, headers, options = {}) {
   const state = loadRateGateState();
-  if (state.files && state.files[fileKey] && state.files[fileKey].variablesSupported === false) {
-    // Proactively skip: this file does not support variables or lacks scope
+  if (!options.retryVariables && state.files && state.files[fileKey] && state.files[fileKey].variablesSupported === false) {
+    // This file does not support variables or the token lacks the scope. --tokens and --force ask again.
     return null;
   }
 
@@ -1173,6 +1173,11 @@ async function fetchFigmaVariables(fileKey, headers, options = {}) {
     const rawData = await executeFigmaRequest(url, headers, fileKey, options);
     const parsed = JSON.parse(rawData);
     if (parsed.status === 200 && parsed.meta) {
+      const currentState = loadRateGateState();
+      if (currentState.files?.[fileKey]?.variablesSupported === false) {
+        delete currentState.files[fileKey].variablesSupported;
+        saveRateGateState(currentState);
+      }
       return parsed.meta;
     }
     return null;
@@ -1209,17 +1214,23 @@ function buildVariableMap(variablesMeta) {
   }
 
   const variables = variablesMeta.variables;
-  const sets = variablesMeta.variableSets || {};
+  const collections = variablesMeta.variableCollections || {};
+
+  // The value in the collection's default mode. A variable can point to another one.
+  const valueOf = (variable, seen = []) => {
+    const modes = variable.valuesByMode || {};
+    const val = modes[collections[variable.variableCollectionId]?.defaultModeId] ?? Object.values(modes)[0];
+    if (!val || val.type !== 'VARIABLE_ALIAS') return val;
+    const target = variables[val.id];
+    return target && !seen.includes(val.id) ? valueOf(target, [...seen, val.id]) : undefined;
+  };
 
   for (const [id, variable] of Object.entries(variables)) {
     const name = variable.name;
     const type = variable.resolvedType;
     varMap[id] = { name, resolvedType: type };
 
-    const set = sets[variable.variableSetId];
-    const defaultModeId = set?.defaultModeId;
-    const modes = variable.valuesByMode || {};
-    const val = (defaultModeId && modes[defaultModeId]) ?? Object.values(modes)[0];
+    const val = valueOf(variable);
 
     let formattedVal = val;
     if (type === 'COLOR' && val && typeof val === 'object') {
@@ -1282,6 +1293,8 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
     componentSets: parsed.componentSets || {},
     styles: parsed.styles || {},
   };
+  // Which design this is, so that a spec is never reused for another one.
+  const origin = { fileKey, ...(nodeId && { nodeId }) };
 
   if (nodeId && parsed.nodes) {
     const targetNode = parsed.nodes[nodeId];
@@ -1301,6 +1314,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
     if (options.raw) {
       const rawRes = {
         name: parsed.name,
+        ...origin,
         lastModified: parsed.lastModified,
         thumbnailUrl: parsed.thumbnailUrl,
         node: targetNode.document,
@@ -1317,6 +1331,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
 
     const res = {
       name: parsed.name,
+      ...origin,
       node: pruneFigmaNode(targetNode.document, context, options),
     };
     if (options.includeTokens && tokensDictionary) {
@@ -1329,6 +1344,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
   if (options.raw) {
     const rawRes = {
       name: parsed.name,
+      ...origin,
       lastModified: parsed.lastModified,
       document: parsed.document,
       components: parsed.components,
@@ -1343,6 +1359,7 @@ async function fetchFigmaNodes(fileKey, nodeId, headers, options = {}) {
 
   const res = {
     name: parsed.name,
+    ...origin,
     document: pruneFigmaNode(parsed.document, context, options),
   };
   if (options.includeTokens && tokensDictionary) {
@@ -1550,6 +1567,28 @@ function isSpecFile(filePath, tokensOnly) {
   }
 }
 
+// Returns the saved spec when it holds the requested design. Specs from before the origin was stored are trusted by name.
+function readReusableSpec(config) {
+  const specPath = path.resolve(config.specJsonPath);
+  if (!fs.existsSync(specPath)) return null;
+  let spec;
+  try {
+    spec = JSON.parse(decodeEnvBuffer(fs.readFileSync(specPath)));
+  } catch (_) {
+    return null;
+  }
+  const isTokens = Boolean(spec.tokens && !spec.node && !spec.document);
+  const sameKind = isTokens === Boolean(config.tokensOnly);
+  const sameFile = !spec.fileKey || spec.fileKey === config.fileKey;
+  // The plugin only knows the node.
+  const sameNode = isTokens || !(spec.fileKey || spec.nodeId) || (spec.nodeId || null) === config.nodeId;
+  if (sameKind && sameFile && sameNode) return spec;
+  const holds = isTokens ? 'design tokens' : `node ${spec.nodeId || '(whole file)'}${spec.fileKey ? ` of file ${spec.fileKey}` : ''}`;
+  throw new Error(
+    `SPEC_NAME_CONFLICT: ${config.specJsonPath} already holds another design (${holds}). Choose another --spec name, or pass --force to replace it.`,
+  );
+}
+
 function writeSpecFile(specJsonPath, content) {
   const resolvedPath = path.resolve(specJsonPath);
   fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
@@ -1596,42 +1635,23 @@ async function main() {
     process.exit(0);
   }
 
-  const token = getFigmaToken();
-  if (!token) {
-    console.error(
-      JSON.stringify(
-        {
-          error:
-            'FIGMA_ACCESS_TOKEN is not set. Please set FIGMA_ACCESS_TOKEN in your environment or in the workspace .env file.',
-          isTokenMissing: true,
-        },
-        null,
-        config.pretty ? 2 : 0,
-      ),
-    );
-    process.exit(1);
-  }
-
-  const headers = getAuthHeaders(token);
-
   try {
-    // Proactive Spec Reuse: If spec already exists locally and --force is not passed, reuse with 0 API calls
-    if (config.specJsonPath && fs.existsSync(path.resolve(config.specJsonPath)) && !config.force) {
-      try {
-        const rawContent = fs.readFileSync(path.resolve(config.specJsonPath), 'utf8');
-        const specLabel = path.basename(config.specJsonPath, '.json');
-        const sizeKb = (Buffer.byteLength(rawContent, 'utf8') / 1024).toFixed(1);
-        console.log(`\n✔ Reusing local Figma specification for "${specLabel}" (0 API calls):`);
-        console.log(`  • AST Spec:  ${config.specJsonPath} (${sizeKb} KB)`);
-        if (config.imagePath && fs.existsSync(path.resolve(config.imagePath))) {
-          console.log(`  • Preview:   ${config.imagePath}`);
-        }
-        if (rawContent.includes('"tokensUnavailable":')) {
-          console.log('  ⚠ Tokens:    design token names are missing, because Figma rate-limited that request');
-        }
-        console.log(`  (Pass --force or -f to re-fetch freshly from Figma API)\n`);
-        return;
-      } catch (_) {}
+    // Proactive Spec Reuse: a spec of the same design costs no API call, and needs no token.
+    const reused = config.specJsonPath && !config.force ? readReusableSpec(config) : null;
+    const missingImage = config.downloadImage && config.nodeId && !fs.existsSync(path.resolve(config.imagePath || ''));
+    if (reused && !missingImage) {
+      const specLabel = path.basename(config.specJsonPath, '.json');
+      const sizeKb = (fs.statSync(path.resolve(config.specJsonPath)).size / 1024).toFixed(1);
+      console.log(`\n✔ Reusing local Figma specification for "${specLabel}" (0 API calls):`);
+      console.log(`  • AST Spec:  ${config.specJsonPath} (${sizeKb} KB)`);
+      if (config.imagePath && fs.existsSync(path.resolve(config.imagePath))) {
+        console.log(`  • Preview:   ${config.imagePath}`);
+      }
+      if (reused.tokensUnavailable) {
+        console.log('  ⚠ Tokens:    design token names are missing, because Figma rate-limited that request');
+      }
+      console.log(`  (Pass --force or -f to re-fetch freshly from Figma API)\n`);
+      return;
     }
 
     if (config.specJsonPath && fs.existsSync(path.resolve(config.specJsonPath)) && !isSpecFile(path.resolve(config.specJsonPath), config.tokensOnly)) {
@@ -1640,10 +1660,29 @@ async function main() {
       );
     }
 
+    const token = getFigmaToken();
+    if (!token) {
+      console.error(
+        JSON.stringify(
+          {
+            error:
+              'FIGMA_ACCESS_TOKEN is not set. Please set FIGMA_ACCESS_TOKEN in your environment or in the workspace .env file.',
+            isTokenMissing: true,
+          },
+          null,
+          config.pretty ? 2 : 0,
+        ),
+      );
+      process.exit(1);
+    }
+
+    const headers = getAuthHeaders(token);
+
     // Mode: Tokens Only
     if (config.tokensOnly) {
       const varsMeta = await fetchFigmaVariables(config.fileKey, headers, {
         bypassRateGate: config.bypassRateGate,
+        retryVariables: true,
       });
       if (!varsMeta) {
         console.error(
@@ -1662,6 +1701,7 @@ async function main() {
       const { dictionary } = buildVariableMap(varsMeta);
       const tokenPayload = JSON.stringify(
         {
+          fileKey: config.fileKey,
           tokens: dictionary,
         },
         null,
@@ -1677,8 +1717,8 @@ async function main() {
       return;
     }
 
-    // 1. Fetch Node JSON
-    const nodeData = await fetchFigmaNodes(config.fileKey, config.nodeId, headers, {
+    // 1. Fetch Node JSON, unless only the preview is missing
+    const nodeData = reused || await fetchFigmaNodes(config.fileKey, config.nodeId, headers, {
       raw: config.raw,
       depth: config.depth,
       shallowInstances: config.shallowInstances,
@@ -1686,6 +1726,7 @@ async function main() {
       includeTokens: config.includeTokens,
       includeIds: config.includeIds,
       bypassRateGate: config.bypassRateGate,
+      retryVariables: config.force,
     });
 
     // 2. Fetch Image Preview if requested. The spec is saved first, so nothing that

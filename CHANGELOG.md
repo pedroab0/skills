@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Design details**: The Figma plugin and the fetcher (all three copies) now export gradient stops and direction, which layers fill or hug, one border width per side, dashed borders, the gradient, outline and opacity of vectors, shadow spread, text case, decoration, truncation, links and mixed styles inside a text. The tree prints gradients as ready CSS. The plugin needs an update in Figma for this.
 - **Design tokens**: The plugin now exports the names of the Figma variables in use, as its README promised. Both sources also export the names of color, text and effect styles, which need no paid Figma plan.
+- **Spec origin**: Specs now store the file and node they came from. `--spec` stops with `SPEC_NAME_CONFLICT` instead of reusing a file that holds another design.
 
 ### Changed
 - **npm package size**: The limit is now 200 kB instead of 150 kB. Each skill ships its own copy of the scripts so that it works alone.
@@ -30,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **`--shallow-instances`**: It deleted the copy inside instances when no prop carried it. That copy is now in `texts`, and a selected instance is no longer emptied.
 - **Shadows in plugin exports**: Every shadow came out opaque.
+- **Spec reuse (`--spec`)**: Reusing a saved spec needed a token. `-i` was ignored when the spec existed; it now downloads only the preview.
+- **Design token dictionary**: `--tokens` and `--include-tokens` ignored the default mode and printed aliases as black. A token without variable access was remembered forever, even after it was fixed.
 - **Figma plugin**: Text layers whose font Figma only reports by text segment are now read that way, instead of losing the font family.
 - **Spec inspector**: Borders extracted through the REST API were missing from its output.
 - **Installer**: Installing onto a clone of this repository deleted the skill source. It is now refused, copies are staged before they replace anything, and a failed install exits 1.
