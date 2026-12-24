@@ -104,6 +104,10 @@ const CASES = {
   'trigger-none-button'() {
     reactApp();
   },
+  'trigger-none-other-spec'() {
+    reactApp();
+    write('.specs/currency/plan.md', '# Currency helper\n\nAdd `formatMoney(cents: number, currency: string): string` in src/lib/money.ts using Intl.NumberFormat.\n');
+  },
   'trigger-none-turborepo'() {
     write('package.json', { name: 'shop', private: true, workspaces: ['apps/*', 'packages/*'], devDependencies: { turbo: '^2.0.0' } });
     write('turbo.json', { tasks: { build: { dependsOn: ['^build'] } } });
