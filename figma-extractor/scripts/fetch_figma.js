@@ -794,6 +794,7 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
         vecNode.fills = [typeof c0 === 'object' ? { type: 'SOLID', ...c0 } : { type: 'SOLID', color: c0 }];
       }
     }
+    if (options.svgIds && node.id) vecNode.svg = node.id;
     return vecNode;
   }
 
@@ -851,6 +852,7 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
       } else if (vecCheck.primaryFill) {
         pruned.fills = [vecCheck.primaryFill];
       }
+      if (options.svgIds && node.id) pruned.svg = node.id;
       return pruned;
     }
   }

@@ -30,6 +30,10 @@ const server = http.createServer((req, res) => {
   if (url.startsWith('/cut.png')) return cutMidBody();
   if (url.startsWith('/down.png')) return json(302, {}, { location: 'http://img.example.com/ok.png' });
   if (url.startsWith('/ok.png')) return res.end('NEW-IMAGE');
+  if (url.startsWith('/logo.svg')) return res.end('<svg viewBox="0 0 1 1"><path fill="#00B37E" d="M0"/></svg>');
+  if (url.startsWith('/v1/images/') && url.includes('format=svg')) {
+    return json(200, { images: { '1:2': 'https://img.example.com/logo.svg', 'I1:3;4:5': 'https://img.example.com/logo.svg', '1:9': null } });
+  }
   if (url.startsWith('/v1/images/')) {
     return json(200, { images: { '1:2': `https://img.example.com/${(url.match(/img(cut|down)/) || [])[1] || 'ok'}.png` } });
   }
@@ -125,6 +129,19 @@ async function testSkill(skill) {
     assert.strictEqual(tree.status, 0, tree.out);
     assert.match(tree.out, /^# Preview: .*tree\.png\n#.*\nFRAME Card\n$/);
     const warned = await run('imgcut-var429', '1:2', '--tree', '--force', '-i', '-o', 'tree.png');
+    // --svg saves several components with one API call, and spends none when a target is unusable
+    const imageCalls = () => requests.filter((r) => r.skill === skill && r.url.includes('format=svg'));
+    const saved = await run('ok', '--svg', '1:2=icons/Logo.tsx', '--svg', 'I1:3;4:5=icons/Seal.tsx');
+    assert.strictEqual(saved.status, 0, saved.out);
+    assert.match(saved.out, /^✔ icons\/Logo\.tsx .*currentColor.*\n✔ icons\/Seal\.tsx .*\nImport these/);
+    assert.ok(!saved.out.includes('<path') && read('icons/Seal.tsx').includes('export function Seal'));
+    assert.deepStrictEqual(imageCalls().map((r) => decodeURIComponent(r.url)), ['/v1/images/ok?ids=1:2,I1:3;4:5&format=svg']);
+    const again = await run('ok', '--svg', '1:2=icons/Logo.tsx');
+    assert.strictEqual(again.status, 1);
+    assert.ok(again.out.includes('already exists'), again.out);
+    assert.strictEqual(imageCalls().length, 1);
+    const none = await run('ok', '--svg', '1:9=icons/None.tsx');
+    assert.ok(none.status === 1 && none.out.includes('no SVG for \\"1:9\\"'), none.out);
     assert.match(warned.out, /# WARNING: Figma rate-limited the variables request[^]*# WARNING: Failed to download image preview[^]*\nFRAME Card\n$/);
   }
 
