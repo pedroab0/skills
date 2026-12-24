@@ -233,6 +233,36 @@ try {
   assert.strictEqual(script(unsafeDir, 'check-manifest.mjs').status, 0);
   console.log('  ✓ check-manifest.mjs & bootstrap.mjs: reject credentials, options and unsafe paths before running git');
 
+  // 7b. check-manifest.mjs: the files that repeat the manifest, each compared only when it exists
+  const drift = (files) => {
+    for (const [file, content] of Object.entries(files)) fs.writeFileSync(path.join(wsDir, file), content);
+    const res = script(wsDir, 'check-manifest.mjs');
+    assert.strictEqual(script(wsDir, 'check-manifest.mjs', ['--manifest-only']).status, 0, 'drift must not stop a clone');
+    return res.stderr.split('\n').slice(1).map((l) => l.replace(/^ {2}- /, '')).filter(Boolean);
+  };
+  const editor = (...folders) => `{\n  // { "path": "apps/commented-out" }\n  "folders": [${folders.map((p) => `{ "path": "${p}" }`)}], "settings": { "shell": { "path": "bash" } }\n}`;
+  const inSync = {
+    'docker-compose.dev.yml': 'services:\n  checkout-api:\n    image: x\n',
+    'README.md': '| web-portal | `3000` |\n| checkout-api | `4001` |\n',
+    'acme.code-workspace': editor('docs', './apps/web-portal/', 'services/checkout/src'),
+  };
+  assert.deepStrictEqual(drift({ ...inSync, 'acme.code-workspace': editor('docs', './apps/web-portal/', 'services/checkout') }), []);
+  assert.deepStrictEqual(drift(inSync), ["checkout-api: 'services/checkout' is missing from the folders of acme.code-workspace"]);
+  assert.deepStrictEqual(
+    drift({
+      'docker-compose.dev.yml': 'services:\n  other:\n    depends_on:\n      checkout-api: { condition: service_started }\n',
+      'README.md': '| web-portal | 13000 |\n| checkout-api | 4001 |\n',
+      'acme.code-workspace': editor('.', 'apps/retired'),
+    }),
+    [
+      'web-portal: port 3000 is missing from README.md',
+      'checkout-api: runs in docker but is not a service in docker-compose.dev.yml',
+      "the editor workspace opens 'apps/retired', which is not in repos.json",
+    ],
+  );
+  assert.deepStrictEqual(drift({ ...inSync, 'docker-compose.dev.yml': 'include:\n  - api.yml\n', 'acme.code-workspace': editor('apps/web-portal', 'services') }), []);
+  console.log('  ✓ check-manifest.mjs: finds Compose, README and editor files that no longer match the manifest');
+
   // 8. bootstrap.mjs: a pinned ref is applied to existing clones, and never at the cost of local work
   const gitEnv = {
     ...process.env,
@@ -407,7 +437,7 @@ try {
     console.log('  ✓ Makefile blueprint: batch targets visit every repository and fail when one fails');
   }
 
-  console.log('\nResults: 10/10 generate-meta-repo tests passed.\n');
+  console.log('\nResults: 11/11 generate-meta-repo tests passed.\n');
 } finally {
   fs.rmSync(tmpBase, { recursive: true, force: true });
 }

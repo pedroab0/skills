@@ -25,7 +25,7 @@ flowchart TD
         Manifest["Declarative Manifest (repos.json)"]
         Compose["Infra Orchestrator (docker-compose)"]
         Batch["Automation and Service Runner (Makefile and scripts)"]
-        Governance["Specs and AI Governance (specs/ and .ai/)"]
+        Governance["Specs and AI Governance (specs/ and AGENTS.md)"]
     end
 
     MetaWorkspace -. "clones and orchestrates" .-> WebPortal["web-portal (Independent Git Repo)"]
@@ -69,7 +69,7 @@ A modern Meta-Repo implements the following core capabilities:
 * **Hybrid Execution Environment**: Infrastructure and backend services run in Docker containers (OS parity), while frontends and mobile apps run natively on the host (low-latency hot-reload and lower resource usage).
 * **Spec-Driven Engineering**: End-to-end technical specifications live centrally at the root (`specs/`), acting as the single source of truth for features spanning multiple services.
 * **Centralized Organizational Documentation (`docs/`)**: High-level architecture views, ADRs (*Architecture Decision Records*), C4 diagrams, and operational runbooks, preventing holistic knowledge from scattering across individual repositories.
-* **Native AI Governance (`AGENTS.md`, `CLAUDE.md`, and `.ai/`)**: Architectural rules, file size limits (LOC), coding standards, roles, and AI commands reside at the root and are distributed to tools like Claude Code, Windsurf, Cursor, and CLI assistants (see [entry-files.md](entry-files.md)).
+* **Native AI Governance (`AGENTS.md` and `CLAUDE.md`)**: Architectural rules, file size limits (LOC), and coding standards reside at the root and reach tools like Claude Code, Windsurf, Cursor, and CLI assistants (see [entry-files.md](entry-files.md)).
 * **Organization-Specific CLI**: A global command (e.g., `acme status`, `acme run`) that works from **any subdirectory**, interactively installed into the developer's shell.
 
 ### Subproject Autonomy Principle (Zero Lock-in)
@@ -111,7 +111,7 @@ Because there are no atomic commits spanning multiple repositories simultaneousl
 
 ### 4.4. Single Source of Truth (Manifest)
 * **`repos.json` is the single source of truth.** The `Makefile` derives repository paths from the manifest; the service runner reads ports and execution modes directly from it.
-* Other files (`.gitignore`, workspace `folders`, README port tables) are validated against the manifest by `make check-manifest`, running both locally and in CI.
+* Other files (`.gitignore`, workspace `folders`, README port tables, docker service names) are validated against the manifest by `make check-manifest`, running both locally and in CI.
 * Convention: every service name in `docker-compose.dev.yml` matches the repository's `name` in the manifest.
 
 ### 4.5. Reproducibility (Version Pinning)
@@ -172,13 +172,6 @@ Add the optional extensions below to the `Makefile` when tailored to the organiz
 | `make ports` | Checks whether manifest ports are free or in use on the host. | Locate zombie processes or port conflicts. | Before starting stack or `EADDRINUSE`. |
 | `make clean` | Removes build artifacts (`dist/`, `.next/`, `.turbo/`) without removing deps/volumes. | Clear stale incremental caches. | Stale build cache issues. |
 | `make purge` | Deep clean: removes `node_modules`, orphan volumes, caches, unused images. | Reclaim gigabytes of disk space. | Periodically or corrupted installs. |
-
-#### AI Governance
-| Command | What it does | Purpose | When to use |
-| :--- | :--- | :--- | :--- |
-| `make setup-ide` | Creates symlinks/configs for AI tools at root (e.g., `.claude/commands` → `.ai/workflows`). | Integrate workflows and rules with AI assistants. | After bootstrap or adding workflows. |
-| `make setup-all` | Propagates AI governance configs to every subproject. | Standardize rules across the ecosystem. | After updating rules in `.ai/`. |
-| `make ai-clean` | Removes generated symlinks and AI configuration artifacts. | Reset broken tool configurations. | Troubleshooting AI tool configs. |
 
 ---
 

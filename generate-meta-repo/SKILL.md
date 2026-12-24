@@ -36,6 +36,7 @@ Meta-Repo Progress:
 
 1. **Detect mode**:
    - **Greenfield** (no `repos.json`): execute Phases 2–6. Read [blueprint.md](blueprint.md) for Phases 2–4 and [entry-files.md](entry-files.md) for Phase 5.
+     The folder may already have files. Read the entry files first and merge into them, keeping every rule and section. Folders that belong to no repository (team rules, docs) stay as they are: versioned, opened in the editor file, and listed in `README.md`.
    - **Evolution** (`repos.json` exists): read the workspace's existing files (`repos.json`, `.gitignore`, `Makefile`, `docker-compose.dev.yml`, `*.code-workspace`, `AGENTS.md`, `CLAUDE.md`, `README.md`) and apply **surgical updates** without overwriting custom rules, unrelated targets, or existing `scripts/*.mjs`.
 2. **Inspect local clones**: for repos already on disk, inspect `git -C <path> remote get-url origin`, default branch, lockfiles, scripts, `Dockerfile`, and `.env.example` to auto-detect `remote`, `stack`, `port`, `dev`, and `checks`. Drop credentials from remotes.
 3. **Evaluate fit (only if asked or pure JS/TS monorepo)**: check [reference.md](reference.md); otherwise proceed.
@@ -63,16 +64,16 @@ Follow [blueprint.md](blueprint.md) (Section 7): configure backing infra with `h
 
 ### Phase 5: Entry files, AI governance, and `*.code-workspace`
 
-Follow [entry-files.md](entry-files.md) and scaffold `docs/`, `specs/`, and `.ai/` (plus `.specify/` if requested):
+Follow [entry-files.md](entry-files.md) and scaffold `docs/` and `specs/`, with a `.gitkeep` while empty:
 
 1. **`README.md`**: 5-step quickstart (`make setup-cli`, open `<workspace>.code-workspace` — never `code .`), directory list, local dev commands, and ports table synced with `repos.json`.
 2. **`AGENTS.md`**: layered hierarchy (closest wins), Workspace Map synced with `repos.json`, Scope Boundaries (no `../../` imports, Expand/Contract), File Size Limits, Pre-Commit Verification mirroring `checks`, and subrepo Git rules. Create/update subrepo `AGENTS.md` when requested.
-3. **`CLAUDE.md`**: import `@AGENTS.md` at the top (never duplicate rules), slash commands, `.ai/` pointers, execution commands, and <10-line stack snapshot.
-4. **`<workspace>.code-workspace`**: apply all 7 Workspace Guidelines (`docs`/`specs`/`.ai` first, active repos only, parent folder + `"git.autoRepositoryDetection": "subFolders"` for Companion IaC, watcher/search excludes without excluding `docs/`/`specs/` or `**/bin`, and adapt `typescript.tsdk`/formatters/extensions strictly to actual stacks).
+3. **`CLAUDE.md`**: import `@AGENTS.md` at the top (never duplicate rules), execution commands, and <10-line stack snapshot.
+4. **`<workspace>.code-workspace`**: apply all 7 Workspace Guidelines (`docs`/`specs` first, active repos only, parent folder + `"git.autoRepositoryDetection": "subFolders"` for Companion IaC, watcher/search excludes without excluding `docs/`/`specs/` or `**/bin`, and adapt `typescript.tsdk`/formatters/extensions strictly to actual stacks).
 
 ### Phase 6: Validate, populate repos, and verify zero drift
 
-1. Run `node scripts/check-manifest.mjs && node scripts/bootstrap.mjs --all --dry-run`, verify literal TABs in `Makefile`, and confirm zero drift across `repos.json`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `docker-compose.dev.yml`, and `*.code-workspace`. Fix any failures before finishing.
+1. Run `node scripts/check-manifest.mjs && node scripts/bootstrap.mjs --all --dry-run`, and fix every failure: it compares `repos.json` with `.gitignore`, Docker Compose, the README ports and the editor folders. Check by hand what it does not read: literal TABs in `Makefile`, the Workspace Map in `AGENTS.md`, and no `legacy` repository in the editor folders.
 2. Move (`mv`) approved local clones into `<path>` (preserving `.env`, `node_modules`, uncommitted work) or run `make bootstrap` (`make install` if requested).
 3. On initial setup (or if moved), run `node scripts/install-cli.mjs --name=<alias>` when approved or instruct the user to run `make setup-cli`, and remind them to open `<workspace>.code-workspace` (never `code .`).
 

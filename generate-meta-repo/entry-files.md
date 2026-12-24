@@ -30,17 +30,17 @@ local Docker infrastructure, AI governance, and developer tooling.
 # 1. Clone the orchestrator repository
 git clone git@github.com:acme/workspace.git acme-workspace && cd acme-workspace
 
-# 2. Clone repositories (pick according to your role)
-make bootstrap                          # Active repositories (default, excludes legacy)
-make bootstrap-frontend                 # Frontend repositories only
-make bootstrap-product PRODUCT=checkout # Single product line only
-make bootstrap-all                      # Entire ecosystem, including legacy
+# 2. Clone the active repositories (excludes legacy), or only what your role needs:
+make bootstrap
+# make bootstrap-frontend                 # Frontend repositories only
+# make bootstrap-product PRODUCT=checkout # Single product line only
+# make bootstrap-all                      # Entire ecosystem, including legacy
 
 # 3. Install dependencies
 make install
 
 # 4. (Recommended) Install the organization CLI into your shell
-make setup-cli                          # Defaults to 'acme-workspace'; press ENTER or type a custom alias
+make setup-cli                          # Adds the 'acme' command
 
 # 5. Open in the multi-root editor (do not open the root folder directly)
 code acme.code-workspace
@@ -76,14 +76,14 @@ make dev-down                            # Stop all containers (preserves data)
 | `checkout-api` | `services/checkout` | `4001` | docker |
 | `billing-api` | `services/billing` | `4002` | docker |
 
-> Source of truth: `repos.json`. Keep this table in sync (or generate it from the manifest).
+> Source of truth: `repos.json`. `make check-manifest` fails when a port is missing here.
 
 ## Daily Commands
 
 | Command | Description |
 | :--- | :--- |
 | `make help` | List all available commands |
-| `make pull` | Sync all repositories |
+| `make pull` | Rebase the current branch of every repository on its upstream |
 | `make status` | Show git status across all repositories |
 | `make branches` | Show active branch for each repository |
 | `make checkout BRANCH=<name>` | Switch branch across the entire ecosystem |
@@ -167,7 +167,7 @@ Criteria: **0 errors and 0 regressions**. No test may be removed without authori
 ## Git
 - Conventional commits: `feat(<scope>): <description>`, `fix(<scope>): <description>`.
 - **Git root**: each subrepo is an independent repository. Commit inside the subrepo root
-  (`apps/*`, `services/*`), never at the workspace root.
+  (`apps/*`, `services/*`). The workspace root only versions its own files (`repos.json`, `docs/`, `specs/`, ...).
 - Cross-repo feature branches use the spec ID: `feat/SPEC-042-<description>`.
 ````
 
@@ -198,10 +198,10 @@ Criteria: **0 errors and 0 regressions**. No test may be removed without authori
 ## 3. `CLAUDE.md` — Claude Code CLI Entry Point
 
 * **Target Audience**: Interactive sessions via Claude Code CLI.
-* **Tone and Goal**: Practical, focused on slash commands and operational context.
+* **Tone and Goal**: Practical, focused on operational context.
 
 > [!IMPORTANT]
-> **Do not duplicate rules.** Claude Code natively supports file imports via `@path`: the `@AGENTS.md` line loads the entire `AGENTS.md` into context. Rules live in one place, and `CLAUDE.md` contains only what is specific to Claude Code.
+> **Do not duplicate rules.** Claude Code natively supports file imports via `@path`: the `@AGENTS.md` line loads the entire `AGENTS.md` into context. Rules live in one place, and `CLAUDE.md` contains only what is specific to Claude Code. List a slash command only if its file exists.
 
 ### Template
 
@@ -213,22 +213,6 @@ Criteria: **0 errors and 0 regressions**. No test may be removed without authori
 > The rules above (imported from AGENTS.md) are mandatory. This file adds only
 > Claude Code-specific context. When editing a subrepo, also follow its local AGENTS.md.
 
-## Slash Commands
-
-| Command | Workflow | Purpose |
-| :--- | :--- | :--- |
-| `/implement` | `.ai/workflows/implement.md` | Task-driven implementation |
-| `/fix` | `.ai/workflows/fix.md` | Bug fixing with regression tests |
-| `/test` | `.ai/workflows/test.md` | Unit and integration test creation |
-| `/refactor` | `.ai/workflows/refactor.md` | Refactoring within file size limits |
-| `/speckit.specify` | `.specify/` | Formal feature specification |
-| `/speckit.plan` | `.specify/` | Technical plan from a specification |
-
-## Governance (.ai/)
-- `.ai/anti-patterns.md`: common pitfalls to avoid.
-- `.ai/session-conventions.md`: session and memory discipline.
-- `.ai/roles/`: personas (Architect, Implementer, Reviewer, Scribe).
-
 ## Execution
 ```bash
 make run                         # list services and ports
@@ -237,8 +221,7 @@ make status                      # workspace git status
 ```
 
 ## Current Stack Snapshot (keep under ~10 lines)
-- Node.js 20+, TypeScript 5.x strict, Go 1.22, PostgreSQL 16.
-- Detailed change history belongs in `docs/changelog.md`, not here (avoids bloating every session's context window).
+- Node.js 22+, TypeScript 5.x strict, Go 1.22, PostgreSQL 16.
 ````
 
 ---
@@ -251,7 +234,7 @@ make status                      # workspace git status
 ### The 7 Workspace Guidelines
 
 1. **Hierarchy and Semantic Naming (`folders`)**:
-   * Place documentation and governance folders at the top (`docs/`, `specs/`, `.ai/`).
+   * Place documentation folders at the top (`docs/`, `specs/`).
    * Include the stack in parentheses in folder labels (e.g., `"Web Portal (Next.js)"`, `"Billing API (Go)"`) to speed up quick file navigation (`Cmd/Ctrl + P`).
    * When services have sibling IaC/deploy repositories grouped under a parent folder (see [blueprint.md](blueprint.md)), point the workspace folder entry to the parent directory (e.g., `"path": "apps/web-portal"`) and enable `"git.autoRepositoryDetection": "subFolders"` in `settings`.
    * List only active repositories. Legacy repositories can live in a separate workspace file (e.g., `acme-legacy.code-workspace`).
@@ -287,7 +270,6 @@ This file supports comments (JSONC format):
   "folders": [
     { "name": "Docs & ADRs", "path": "docs" },
     { "name": "Specs (Source of Truth)", "path": "specs" },
-    { "name": "AI Governance (.ai/)", "path": ".ai" },
     { "name": "Web Portal (Next.js)", "path": "apps/web-portal" },
     { "name": "Mobile App (React Native)", "path": "apps/mobile" },
     { "name": "Checkout API (Node.js)", "path": "services/checkout" },

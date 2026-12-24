@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -61,6 +61,35 @@ for (const repo of repos) {
   const id = repo.name ?? "<unnamed>";
   if (repo.companion && !seen.name.has(repo.companion)) errors.push(`${id}: companion '${repo.companion}' not found in repos.json`);
   if (repo.companionOf && !seen.name.has(repo.companionOf)) errors.push(`${id}: companionOf '${repo.companionOf}' not found in repos.json`);
+}
+
+// The files that repeat the manifest. bootstrap.mjs skips them: an outdated README must not stop a clone.
+if (!process.argv.includes("--manifest-only")) {
+  const read = (file) => (existsSync(join(ROOT, file)) ? readFileSync(join(ROOT, file), "utf-8") : null);
+
+  const compose = read("docker-compose.dev.yml");
+  const readme = read("README.md");
+  for (const { name, run, port } of repos) {
+    // Services sit one level below "services:". Deeper, the name is only a dependency.
+    if (run === "docker" && compose !== null && !/^include:/m.test(compose) && !new RegExp(`^ {1,4}["']?${name}["']?:`, "m").test(compose)) {
+      errors.push(`${name}: runs in docker but is not a service in docker-compose.dev.yml`);
+    }
+    if (port && readme !== null && !new RegExp(`\\b${port}\\b`).test(readme)) errors.push(`${name}: port ${port} is missing from README.md`);
+  }
+
+  const editorFiles = readdirSync(ROOT).filter((file) => file.endsWith(".code-workspace"));
+  const folders = editorFiles.flatMap((file) =>
+    [...read(file).replace(/^\s*\/\/.*$/gm, "").matchAll(/"path"\s*:\s*"([^"]+)"/g)].map((m) => m[1].replace(/^\.\//, "").replace(/\/+$/, "")),
+  );
+  const holds = (outer, inner) => outer === "." || outer === inner || inner.startsWith(`${outer}/`);
+  for (const folder of new Set(folders)) {
+    const known = normalizedPaths.some(({ path }) => holds(folder, path) || holds(path, folder));
+    if (!known && ignored.has(`/${folder.split("/")[0]}/`)) errors.push(`the editor workspace opens '${folder}', which is not in repos.json`);
+  }
+  const legacy = new Set(repos.filter((r) => r.category === "legacy").map((r) => r.name));
+  for (const { id, path } of editorFiles.length > 0 ? normalizedPaths : []) {
+    if (!legacy.has(id) && !folders.some((folder) => holds(folder, path))) errors.push(`${id}: '${path}' is missing from the folders of ${editorFiles.join(", ")}`);
+  }
 }
 
 if (errors.length > 0) {

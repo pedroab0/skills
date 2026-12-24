@@ -10,7 +10,7 @@ Scaffolds and maintains a **Manifest-based Multi-root Workspace (Meta-Repo)** th
 
 The **Meta-Repo** is the pragmatic middle ground between monolithic monorepos and scattered multi-repos:
 - **Central Governance Shell**: Coordinates repositories without absorbing their Git history or business logic.
-- **Onboarding in Minutes**: Replaces multi-day environment setup with `make bootstrap && make run`.
+- **Onboarding in Minutes**: Replaces multi-day environment setup with `make bootstrap` and `make run S="<services>"`.
 - **Zero Submodule Fragility**: Uses a declarative JSON manifest instead of fragile `git submodule` pointers.
 - **Cross-Repo AI Context**: Layered `AGENTS.md` and `CLAUDE.md` give AI agents macro visibility across services.
 
@@ -32,7 +32,7 @@ The **Meta-Repo** is the pragmatic middle ground between monolithic monorepos an
 ### The Declarative Manifest Pattern
 - **`repos.json` (Single Source of Truth)**: Declares all repositories, paths, remotes, ports, stacks, execution modes (`docker` vs `host`), and checks.
 - **Strict Directory Isolation**: Root `.gitignore` ignores all subproject directories (`/apps/`, `/services/`). Sub-repo code is never committed to the meta-repo.
-- **Automated Synchronization**: Manifest updates cascade automatically to the `Makefile`, Docker Compose, and IDE configurations.
+- **Automated Synchronization**: The `Makefile` and the scripts read the manifest, and `make check-manifest` reports which other files are out of date.
 
 ### Execution Modes
 - **Greenfield**: Scaffolds a new workspace from scratch given repository URLs or stack requirements.
@@ -73,10 +73,10 @@ The **Meta-Repo** is the pragmatic middle ground between monolithic monorepos an
 | :--- | :--- |
 | `make setup-cli` | Installs global shell CLI alias (`<alias>`) into developer's shell |
 | `make bootstrap` | Clones missing repositories or updates existing clones (`git fetch --prune`) |
-| `make run` | Starts infra + docker services + host frontends concurrently |
-| `make status` | Displays git branch, uncommitted diffs, and sync state across all repos |
-| `make pull` | Fetches and rebases all repositories on their default branches |
-| `make check-manifest` | Validates `repos.json` integrity, nested-repo prevention, and `.gitignore` coverage |
+| `make run` | Lists services and ports; `make run S="checkout-api web-portal"` starts those, with the containers they depend on |
+| `make status` | Shows the branch and uncommitted files of every repo |
+| `make pull` | Rebases the current branch of every repo on its upstream |
+| `make check-manifest` | Validates `repos.json`, `.gitignore`, and that Docker Compose, the README ports and the editor folders match the manifest |
 
 ---
 

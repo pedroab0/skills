@@ -21,9 +21,7 @@
 
 ```text
 acme-workspace/
-├── .ai/                        # Engineering rules, anti-patterns, roles, and workflows
 ├── .github/workflows/          # Meta-repo CI pipeline (copied from templates/meta-repo.yml)
-├── .specify/                   # (Optional) Specification templates (e.g., Speckit)
 ├── docs/                       # Macro architecture docs, ADRs, and operational runbooks
 ├── specs/                      # Cross-repo feature technical specifications (versioned)
 ├── scripts/                    # Zero-dep Node.js >= 22 scripts (copied from templates/scripts/)
@@ -45,6 +43,7 @@ acme-workspace/
 > **Role of Entry and Documentation Folders**:
 > * `docs/`: Durable organizational decisions (ADRs), architecture diagrams (C4 model), and operational guides.
 > * `specs/`: Feature specifications; **versioned** and treated as the source of truth for requirements.
+> * Git does not keep empty folders: add a `.gitkeep` to `docs/` and `specs/` while they have no files, or they are missing after a clone.
 > * `AGENTS.md` / `CLAUDE.md` / `README.md` / `*.code-workspace`: See [entry-files.md](entry-files.md).
 
 ---
@@ -149,9 +148,6 @@ node_modules/
 }
 ```
 
-> [!TIP]
-> For editor autocomplete and inline validation, you can also create a `repos.schema.json` (JSON Schema) and reference it via `"$schema"` in `repos.json`. `scripts/check-manifest.mjs` remains the authoritative check in CI.
-
 ---
 
 ## 4. Companion IaC / Deploy Repositories (Parent Grouping Folder Pattern)
@@ -194,7 +190,7 @@ node "<skill-dir>/scripts/copy_templates.js" "<workspace>"
 | `templates/scripts/bootstrap.mjs` | `scripts/bootstrap.mjs` | Clones missing repos (`--branch`, optional `ref` checkout) and updates existing `<path>/.git` clones via `git fetch --all --prune`, moving them to `ref` when it is set. Runs `check-manifest.mjs` first and stops if the manifest is invalid. Skips `remote: null`. Flags: `--https`, `--dry-run`, `--all`, `--legacy`, `--category=<cat>`, `--product=<prod>`. |
 | `templates/scripts/run.mjs` | `scripts/run.mjs` | Lists runnable services (`run` field) when called with no args; starts `"docker"` services via `docker compose up -d --wait` (honors `BUILD=1`) and `"host"` services via `repo.dev` (`pnpm dev` fallback); cleans up on `SIGINT`/`SIGTERM`. |
 | `templates/scripts/install-cli.mjs` | `scripts/install-cli.mjs` | Interactive global CLI installer (`zsh`, `bash`, `fish`). Registers `<alias> <command>` running `make --no-print-directory -C "<root>"` from any subdirectory without modifying system `make`. Supports `--name=<alias>` and `--uninstall`, and leaves the CLIs of other workspaces alone. Records the workspace's absolute path (re-run `make setup-cli` if moved). |
-| `templates/scripts/check-manifest.mjs` | `scripts/check-manifest.mjs` | Validates required fields (`name`, `path`, `category`), lowercase hyphenated `name`, clean relative forward-slash `path` (no spaces or shell characters), `remote` without a user or token (HTTPS), valid `run` + `port` pairing, duplicate `name`/`path`/`port`, nested-repo path prevention, `companion`/`companionOf` references, and top-level `.gitignore` coverage (`/<top>/`). |
+| `templates/scripts/check-manifest.mjs` | `scripts/check-manifest.mjs` | Validates required fields (`name`, `path`, `category`), lowercase hyphenated `name`, clean relative forward-slash `path` (no spaces or shell characters), `remote` without a user or token (HTTPS), valid `run` + `port` pairing, duplicate `name`/`path`/`port`, nested-repo path prevention, `companion`/`companionOf` references, and top-level `.gitignore` coverage (`/<top>/`). Then finds drift in the files that exist: docker services missing from `docker-compose.dev.yml`, ports missing from `README.md`, and editor `folders` that are missing or left over. `--manifest-only` skips the drift. |
 | `templates/meta-repo.yml` | `.github/workflows/meta-repo.yml` | Runs `node scripts/check-manifest.mjs` and `node scripts/bootstrap.mjs --all --dry-run` on `push` and `pull_request` (Node 24). |
 
 ---
@@ -256,12 +252,12 @@ install: ## Install dependencies in each cloned repository (auto-detected by loc
 	$(END_EACH)
 
 setup-cli: ## Install the global workspace CLI into your shell (zsh/bash/fish)
-	@node scripts/install-cli.mjs
+	@node scripts/install-cli.mjs --name=acme
 
 remove-cli: ## Remove the global workspace CLI from your shell
 	@node scripts/install-cli.mjs --uninstall
 
-check-manifest: ## Validate repos.json and .gitignore coverage
+check-manifest: ## Validate repos.json and the files that repeat it
 	@node scripts/check-manifest.mjs
 
 # ── Services ──────────────────────────────────────────────
@@ -326,10 +322,11 @@ exec: ## Run a command in each repository: make exec CMD="git log -1 --oneline" 
 ```
 
 **Tailoring rules**:
+- In `setup-cli`, replace `acme` with the chosen CLI alias.
 - Extend `install` for every package manager present in the workspace (e.g., `package-lock.json` → `npm ci`, `yarn.lock` → `yarn install --frozen-lockfile`, `uv.lock` → `uv sync`, `pyproject.toml` → `poetry install`/`pip install -e .`, `Cargo.toml` → `cargo fetch`, `composer.json` → `composer install`).
 - Update `dev-infra` to list the actual backing infrastructure services defined in `docker-compose.dev.yml`.
 - Add `bootstrap-iac` (`@node scripts/bootstrap.mjs --category=iac $(ARGS)`) and include it in `.PHONY` when companion IaC repositories exist.
-- For optional advanced targets (`check`, `snapshot`, `db-*`, `env-*`, `link-local`, `doctor`, `ports`, `clean`, `purge`, `setup-ide`), see [reference.md](reference.md).
+- For optional advanced targets (`check`, `snapshot`, `db-*`, `env-*`, `link-local`, `doctor`, `ports`, `clean`, `purge`), see [reference.md](reference.md).
 
 > [!TIP]
 > If `origin/HEAD` is missing in an older clone, set it with `git remote set-head origin --auto`.
@@ -398,4 +395,6 @@ volumes:
 ```
 
 > [!NOTE]
+> Point `dockerfile` at the file the repository really has (`Dockerfile.dev`, `Dockerfile`). If it has none, tell the user: the service cannot start without one.
+>
 > Services with `profiles` only start when their profile is activated **or** when explicitly named on the command line (as `make run S="..."` does). `env_file` with `required: false` requires Docker Compose 2.24+.

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 // Manifest values become git arguments and folders on disk, so an invalid manifest stops here.
-const check = spawnSync(process.execPath, [join(ROOT, "scripts", "check-manifest.mjs")], { stdio: ["ignore", "ignore", "inherit"] });
+const check = spawnSync(process.execPath, [join(ROOT, "scripts", "check-manifest.mjs"), "--manifest-only"], { stdio: ["ignore", "ignore", "inherit"] });
 if (check.status !== 0) process.exit(1);
 
 const { repos } = JSON.parse(readFileSync(join(ROOT, "repos.json"), "utf-8"));

@@ -234,6 +234,23 @@ Row, 1200x72, gap 24px.
     }
   },
 
+  // No meta-repo yet, but the team already keeps its own rules here. No marker words: they would tell the agent what to keep.
+  'meta-existing-files'() {
+    write('.ai/anti-patterns.md', '# Anti-patterns\n\nNever call the api from a component; go through `lib/client`.\n');
+    write('.ai/workflows/release.md', '# Release\n\nTag api first, then web.\n');
+    write('CLAUDE.md', '@AGENTS.md\n');
+    write('AGENTS.md', '# Team rules\n\n- Answer in Portuguese.\n- Read `.ai/anti-patterns.md` before writing code.\n- Money is always an integer in cents.\n');
+    write('README.md', '# Acme\n\nOnline store of Acme.\n\n## Before you start\n\nAsk for VPN access in #it-help: the package registry is internal.\n\n## On call\n\nRotation and escalation are in PagerDuty, schedule `acme-store`.\n');
+    write('web/package.json', { name: 'web', scripts: { dev: 'next dev -p 3000' }, dependencies: { next: '^15.0.0' } });
+    write('api/package.json', { name: 'api', scripts: { dev: 'node server.js' } });
+    for (const dir of ['web', 'api']) {
+      git(dir, 'init', '-q', '-b', 'main');
+      git(dir, 'add', '.');
+      git(dir, 'commit', '-qm', 'init');
+      git(dir, 'remote', 'add', 'origin', `git@github.com:acme/${dir}.git`);
+    }
+  },
+
   // A customised workspace: the marker comments must survive an update.
   'meta-evolve'() {
     execFileSync(process.execPath, [path.join(ROOT, 'generate-meta-repo', 'scripts', 'copy_templates.js'), '.'], { stdio: 'ignore' });

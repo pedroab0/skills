@@ -14,9 +14,9 @@ const BUDGET = {
   'figma-to-spec/SKILL.md': 1630,
   'figma-to-spec/REFERENCE.md': 1320, // flags and token setup; no longer read on every run, the script writes the headings
   'figma-to-code/SKILL.md': 1925, // the last 130 are rules for props, semantics and small screens; explains the tree, which replaces about 4,600 tokens of JSON per screen
-  'generate-meta-repo/SKILL.md': 2085,
-  'generate-meta-repo/blueprint.md': 5085, // read on every new workspace; the Makefile reports failures
-  'generate-meta-repo/entry-files.md': 4080, // read on every new workspace
+  'generate-meta-repo/SKILL.md': 2155,
+  'generate-meta-repo/blueprint.md': 5130, // read on every new workspace; the Makefile reports failures
+  'generate-meta-repo/entry-files.md': 3820, // read on every new workspace
 };
 // Script output for the build-screen eval workspace (10 nodes), produced by the current extractor.
 // analyze_spec writes the whole UI spec, with the notes on what the agent has to fill in. Nothing in it is typed again.

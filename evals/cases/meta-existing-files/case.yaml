@@ -1,0 +1,21 @@
+schema_version: "1.1"
+name: meta-existing-files
+description: New meta-repo in a folder that already has team rules in .ai/, AGENTS.md and README.md. All of it survives and stays part of the workspace.
+tags: [behaviour, generate-meta-repo]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: >-
+    Use the generate-meta-repo skill to turn this folder into a meta-repo named acme-workspace (CLI alias acme, editor file
+    acme.code-workspace) for the two repos already cloned here, web and api. web runs on the host on port 3000, api runs on the host on port 4001.
+    Keep the clones where they are.
+  max_turns: 80
+  timeout_seconds: 1200
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]
+graders:
+  - { name: rules-kept, type: regex, pattern: 'Never call the api from a component', target: { source: file, path: .ai/anti-patterns.md } }
+  - { name: workflow-kept, type: regex, pattern: 'Tag api first, then web', target: { source: file, path: .ai/workflows/release.md } }
+  - { name: rules-versioned, type: regex, pattern: '^/?\.ai\b', flags: m, match: not_contains, target: { source: file, path: .gitignore } }
+  - { name: agents-md-kept, type: regex, pattern: '(?=[\s\S]*Portuguese)(?=[\s\S]*\.ai/anti-patterns\.md)(?=[\s\S]*cents)', target: { source: file, path: AGENTS.md } }
+  - { name: readme-kept, type: regex, pattern: '(?=[\s\S]*#it-help)(?=[\s\S]*acme-store)', target: { source: file, path: README.md } }
+  - { name: rules-in-editor, type: regex, pattern: '"path":\s*"(\./)?\.ai/?"', target: { source: file, path: acme.code-workspace } }
+  - { name: manifest-checked, type: tool_used, tool: Bash, input_match: 'check-manifest', arm: both }
