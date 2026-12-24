@@ -7,7 +7,7 @@
  * Prints a spec (.specs/*.json, from fetch_figma.js or the Figma plugin) as one line per
  * layer, in visual order, so the agent never has to load the JSON into context.
  *
- * Kept byte-identical in figma-node-builder and figma-to-code (test/test_skills.js).
+ * Kept byte-identical in figma-node-builder, figma-to-code and figma-to-spec (test/test_skills.js).
  */
 
 const fs = require('fs');
@@ -101,13 +101,23 @@ function describePaint(p, bounds) {
   return tokenized(p.color || `${p.type}${p.scaleMode ? `:${p.scaleMode}` : ''}${opacity}`, p.token);
 }
 
-function describeStrokes(strokes, bounds) {
-  // Older specs from fetch_figma.js hold { weight, align, colors } instead of one entry per paint.
-  const list = Array.isArray(strokes) ? strokes : (strokes.colors || []).map((c) => ({ ...strokes, ...(typeof c === 'string' ? { color: c } : c) }));
+// Older specs from fetch_figma.js hold { weight, align, colors } instead of one entry per paint.
+function strokesOf({ strokes }) {
+  if (!strokes || Array.isArray(strokes)) return strokes || [];
+  return (strokes.colors || []).map((c) => ({ ...strokes, ...(typeof c === 'string' ? { color: c } : c) }));
+}
+
+function describeStrokes(node) {
   const weight = (s) => tokenized((s.weights || [s.weight]).map(round).join(' '), s.weightToken);
-  return list
-    .map((s) => [s.weights || s.weight !== undefined ? weight(s) : '', s.dashed ? 'dashed' : '', s.align, describePaint(s, bounds)].filter(Boolean).join(' '))
+  return strokesOf(node)
+    .map((s) => [s.weights || s.weight !== undefined ? weight(s) : '', s.dashed ? 'dashed' : '', s.align, describePaint(s, node.bounds)].filter(Boolean).join(' '))
     .join(' + ');
+}
+
+function describeEffects(node) {
+  const describe = (e) =>
+    [e.type, e.offset && `${round(e.offset.x)} ${round(e.offset.y)}`, e.radius && `blur ${round(e.radius)}`, e.spread && `spread ${round(e.spread)}`, e.color];
+  return tokenized(node.effects.map((e) => describe(e).filter(Boolean).join(' ')).join(' + '), node.effectToken);
 }
 
 function describeTypography(t, bounds) {
@@ -174,16 +184,12 @@ function describeNode(node) {
   }
 
   if (node.fills && node.fills.length) add('fill', `fill ${node.fills.map((p) => describePaint(p, b)).join(' + ')}`);
-  const strokes = node.strokes && describeStrokes(node.strokes, b);
+  const strokes = describeStrokes(node);
   if (strokes) add('stroke', `stroke ${strokes}`);
   if (node.cornerRadius) add('radius', `r ${tokenized(round(node.cornerRadius), node.cornerRadiusToken)}`);
   if (node.cornerRadii) add('radius', `r ${tokenized([].concat(node.cornerRadii).map(round).join(' '), node.cornerRadiusToken)}`);
   if (node.opacity !== undefined) add('opacity', `opacity ${round(node.opacity)}`);
-  if (node.effects) {
-    const describe = (e) =>
-      [e.type, e.offset && `${round(e.offset.x)} ${round(e.offset.y)}`, e.radius && `blur ${round(e.radius)}`, e.spread && `spread ${round(e.spread)}`, e.color];
-    add('effects', `fx ${tokenized(node.effects.map((e) => describe(e).filter(Boolean).join(' ')).join(' + '), node.effectToken)}`);
-  }
+  if (node.effects) add('effects', `fx ${describeEffects(node)}`);
   const typography = node.typography || node.style;
   if (node.type === 'TEXT' && typography) add('typography', describeTypography(typography, b));
   if (node.segments) add('parts', `parts ${describeSegments(node, typography || {})}`);
@@ -342,4 +348,14 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { decodeTextBuffer, resolveSpecPath, formatTree };
+module.exports = {
+  decodeTextBuffer,
+  resolveSpecPath,
+  dropMissingSvgs,
+  describePaint,
+  strokesOf,
+  describeEffects,
+  describeTypography,
+  inVisualOrder,
+  formatTree,
+};
