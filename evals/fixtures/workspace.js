@@ -24,7 +24,7 @@ const solid = (hex) => [{ type: 'SOLID', blendMode: 'NORMAL', color: rgb(hex) }]
 const box = (x, y, width, height) => ({ absoluteBoundingBox: { x, y, width, height } });
 const node = (type, name, bounds, extra = {}) => ({ id: `1:${++seq}`, type, name, ...bounds, ...extra });
 const text = (characters, bounds, fontSize = 16, fontWeight = 400, hex = '1A1A1A') =>
-  node('TEXT', characters.slice(0, 40), bounds, {
+  node('TEXT', characters, bounds, {
     characters,
     fills: solid(hex),
     style: { fontFamily: 'Inter', fontSize, fontWeight, lineHeightPx: Math.round(fontSize * 1.5), letterSpacing: 0, textAlignHorizontal: 'LEFT', textAlignVertical: 'TOP' },
