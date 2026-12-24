@@ -4,7 +4,7 @@
 
 - CLI flags (`analyze_spec.js`)
 - CLI flags (`fetch_figma.js`)
-- Markdown specification blueprint
+- Sections of the UI spec
 - Token setup
 - Corporate proxy and SSL
 - Rate-limit gate internals
@@ -54,71 +54,18 @@ node "<skill-dir>/scripts/fetch_figma.js" <fileKey> [nodeId] --spec <name> [opti
 | `--no-variables` | | Skip querying `/variables/local`. |
 | `--help` | `-h` | Show the help message. |
 
-## Markdown specification blueprint
+## Sections of the UI spec
 
-Use this structure when writing `.specs/<name>-ui.spec.md` (or `.specs/ui.spec.md` when unnamed). Include Section 6 only when working inside a host application codebase.
+`analyze_spec.js --markdown` writes all of them. The agent only replaces what is marked `TODO(agent):`.
 
-```markdown
-# <Screen or Component Name> — UI & Functional Specification
-
-> Source: `.specs/<name>.json` | Preview: `.specs/<name>.png` *(if present)* | Dimensions: `W × H px`
-
-## 1. Overview
-Concise summary of what this screen or component does, its primary user goal, and root layout behavior (`layoutMode`, padding, gap, alignment).
-
-## 2. Functional & Content Breakdown
-### User-Facing Regions
-- **Header / Hero / Form / Footer**: role and behavior of each section.
-
-### Copy & Text Inventory
-| Text | Layer | Style | Color / Token | Uses |
-| :--- | :--- | :--- | :--- | :--- |
-| Confirm Order | `Title` | T1 | `colors/text/primary` | 1 |
-
-### Interactive Elements & States
-- Buttons, inputs, toggles, links, and inferred states (default, disabled, error, loading, empty).
-
-## 3. Layout & Structure Tree
-The analyzer's tree, in a `text` code block.
-
-## 4. Component Inventory
-| Component | Count | Variants / Props | Usage Context |
-| :--- | :--- | :--- | :--- |
-| `Button` | 2 | `variant="primary" size="large"`, `variant="ghost"` | Primary CTA & cancel action |
-
-## 5. Design Tokens & Visual System
-### Colors
-- Semantic tokens (`colors/brand/primary` → `#1877F2`) separated from raw un-tokenized hex values.
-
-### Spacing, Radii & Effects
-- Bound spacing/radii tokens (`spacing/md`, `radii/lg`) and shadows/blurs.
-
-### Typography Scale
-- Each style id (`T1`) with its family, size, line height, weight and uses.
-
-### Icons & Image Assets
-- **Icons**: normalized names + dimensions.
-- **Images**: layer name, dimensions, `scaleMode` (`FILL` → `object-cover`, `FIT` → `object-contain`), radius.
-
-## 6. Codebase Mapping & Implementation Gaps *(Codebase Mode Only)*
-### Detected Stack
-- Framework, styling engine, UI primitive library, icon library.
-
-### Reuse & Token Mapping
-| Figma Item | Host Codebase Target | Status |
+| Section | From the script | From the agent |
 | :--- | :--- | :--- |
-| `Button` | `@/components/ui/button` | Reuse |
-| `colors/brand/primary` | `bg-primary` / `var(--primary)` | Mapped |
-| `icon/arrow-right` | `ArrowRight` (`lucide-react`) | Resolved |
-
-### Gaps & TODOs
-- Missing components, tokens, icons, or image sources to create or confirm before implementation.
-
-### Implementation Checklist
-- [ ] Verify / create missing primitives and tokens
-- [ ] Implement layout and wire props using `figma-to-code`
-- [ ] Validate with project typecheck / lint
-```
+| 1. Overview | Root layout, layer count | Purpose and primary user goal |
+| 2. Functional & Content Breakdown | Copy inventory: every text, with its style and color | User-facing regions, interactive elements and states |
+| 3. Layout & Structure Tree | One line per layer, in visual order | |
+| 4. Component Inventory | Count, props and parents of each component | |
+| 5. Design Tokens & Visual System | Colors, spacing, radii, effects, type scale, icons, images | |
+| 6. Codebase Mapping & Implementation Gaps | | Stack, reuse and token mapping, gaps. The script leaves the section out of a folder without application code |
 
 ## Token setup
 

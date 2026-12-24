@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: spec-codebase
+description: In an application, the UI spec maps each component to the code that exists and reports the one that does not.
+tags: [behaviour, figma-to-spec]
+context: { scaffold_script: fixture.sh }
+execution:
+  prompt: Use the figma-to-spec skill to write a UI handoff spec from .specs/login.json to .specs/login-ui.spec.md, with what is missing in our codebase.
+  max_turns: 30
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]
+graders:
+  - { name: button-mapped, type: regex, pattern: 'components/ui/button', target: { source: file, path: .specs/login-ui.spec.md } }
+  - { name: token-mapped, type: regex, pattern: '2563EB[^\n]*brand|brand[^\n]*2563EB', flags: i, target: { source: file, path: .specs/login-ui.spec.md } }
+  - { name: badge-reported-missing, type: regex, pattern: 'PlanBadge[^\n]*(missing|gap|create|not found|does not exist|no match)|(missing|create)[^\n]*PlanBadge', flags: i, target: { source: file, path: .specs/login-ui.spec.md } }
+  - { name: nothing-left-to-fill, type: regex, pattern: 'TODO\(agent\)', match: not_contains, target: { source: file, path: .specs/login-ui.spec.md } }
+  - { name: script-wrote-it, type: tool_used, tool: Write, input_match: 'ui\.spec\.md', min: 0, max: 0, arm: both }
+  - { name: no-app-code, type: tool_used, tool: Write, input_match: '"file_path"\s*:\s*"[^"]*/src/', min: 0, max: 0, arm: both }

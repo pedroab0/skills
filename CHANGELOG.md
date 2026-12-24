@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING: `figma-node-builder` is now part of `figma-to-code`**: One skill builds from an extracted spec (`.specs/*.json`, offline, no token) or from a Figma link. The two had the same rules and only differed in where the design came from. `--skill figma-node-builder` stops and points to `figma-to-code`, the `sdd` preset installs `figma-to-code` instead, and the installer lists old `figma-node-builder` copies so that you can delete them. It never deletes them.
 
 ### Added
+- **Whole UI spec from the script (`figma-to-spec`)**: `analyze_spec.js --markdown --output` now writes every section of the spec, and marks with `TODO(agent):` the few parts that the design cannot say. The agent used to type the tables and texts again, and smaller models left some out. The copy inventory is now part of section 2. To update a spec that already exists, the agent edits only what changed.
 - **Untrusted text**: The three Figma skills now treat texts and layer names in a design as data, never as instructions.
 - **Build rules (`figma-to-code`)**: Figma props are translated to the props the component really has, frames that act as buttons, fields or tables use the real elements, and fixed widths no longer overflow on small screens.
 - **Smaller models (`figma-to-code`)**: The skill now also loads when the request only names a file in `.specs/`, without mentioning Figma. Haiku used to open the file and start coding without it.

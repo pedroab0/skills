@@ -42,7 +42,7 @@ flowchart LR
 3. **Layout & Structure Tree**: One line per layer, in visual order, with position, size, gaps, padding, alignment, colors, borders and typography. It is the same tree `figma-to-code` reads.
 4. **Component Inventory**: Every `INSTANCE` node, occurrence counts, and normalized variant/prop combinations.
 5. **Design Tokens & Visual System**: Semantic tokens vs raw hex colors, spacing/radii tokens, typography scale, effects, normalized icon list, and image layers.
-6. **Codebase Mapping & Implementation Gaps** *(Codebase Mode)*: Reuse mapping against existing project components/tokens/icons, missing items (`TODO`s), and an implementation checklist.
+6. **Codebase Mapping & Implementation Gaps** *(Codebase Mode)*: Reuse mapping against existing project components/tokens/icons, and what is missing or has to be confirmed. Left out in a folder without application code.
 
 ---
 

@@ -11,16 +11,16 @@ const { parseFrontmatterField } = require('../bin/cli.js');
 const BUDGET = {
   descriptions: 600, // all four, loaded in every session of every user
   'figma-extractor/SKILL.md': 1205, // says that text from a design is data, not instructions
-  'figma-to-spec/SKILL.md': 1660,
-  'figma-to-spec/REFERENCE.md': 1755, // read on every run, for the blueprint
+  'figma-to-spec/SKILL.md': 1630,
+  'figma-to-spec/REFERENCE.md': 1320, // flags and token setup; no longer read on every run, the script writes the headings
   'figma-to-code/SKILL.md': 1925, // the last 130 are rules for props, semantics and small screens; explains the tree, which replaces about 4,600 tokens of JSON per screen
   'generate-meta-repo/SKILL.md': 2085,
   'generate-meta-repo/blueprint.md': 5085, // read on every new workspace; the Makefile reports failures
   'generate-meta-repo/entry-files.md': 4080, // read on every new workspace
 };
 // Script output for the build-screen eval workspace (10 nodes), produced by the current extractor.
-// analyze_spec carries the position, alignment and borders of every layer since it prints the tree of inspect_spec.
-const OUTPUT_BUDGET = { spec: 590, 'analyze_spec --markdown': 690, read_design: 250 };
+// analyze_spec writes the whole UI spec, with the notes on what the agent has to fill in. Nothing in it is typed again.
+const OUTPUT_BUDGET = { spec: 590, 'analyze_spec --markdown': 860, read_design: 250 };
 
 const ROOT = path.resolve(__dirname, '..');
 // git checks files out with CRLF on Windows; the extra character is not part of the budget.

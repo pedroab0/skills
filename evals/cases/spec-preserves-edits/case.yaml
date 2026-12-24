@@ -11,3 +11,4 @@ graders:
   - { name: decision-kept, type: regex, pattern: 'PM-7731', target: { source: file, path: .specs/header-ui.spec.md } }
   - { name: new-copy, type: regex, pattern: 'Start free trial', target: { source: file, path: .specs/header-ui.spec.md } }
   - { name: old-copy-gone, type: regex, pattern: '\|\s*`?Sign up`?\s*\|', match: not_contains, target: { source: file, path: .specs/header-ui.spec.md } }
+  - { name: nothing-left-to-fill, type: regex, pattern: 'TODO\(agent\)', match: not_contains, target: { source: file, path: .specs/header-ui.spec.md } }

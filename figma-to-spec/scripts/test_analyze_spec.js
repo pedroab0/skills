@@ -164,6 +164,13 @@ assert.ok(mdOutput.includes('`Avatar`'));
 assert.ok(mdOutput.includes('`FILL`'));
 assert.ok(!mdOutput.includes('`IMAGE'), 'an image is not a color');
 
+// The headings of the finished spec. Only what the design cannot say is left to the agent, and marked.
+assert.deepStrictEqual(mdOutput.match(/^## .*/gm), [
+  '## 1. Overview', '## 2. Functional & Content Breakdown', '## 3. Layout & Structure Tree', '## 4. Component Inventory',
+  '## 5. Design Tokens & Visual System', '## 6. Codebase Mapping & Implementation Gaps',
+]);
+assert.strictEqual(mdOutput.match(/TODO\(agent\):/g).length, 4);
+
 const mdNoTree = formatMarkdownSpec(analysis, { includeTree: false });
 assert.ok(!mdNoTree.includes('## 3. Layout & Structure Tree'));
 
@@ -296,9 +303,12 @@ try {
     encoding: 'utf8',
   });
   assert.ok(cliOut.includes('Wrote specification to'));
-  assert.ok(cliOut.includes('checkout-ui.spec.md'));
+  assert.ok(cliOut.includes('checkout-ui.spec.md') && cliOut.includes('replace every "TODO(agent):"'));
   assert.ok(fs.existsSync(defaultOutMdPath));
   const writtenMd = fs.readFileSync(defaultOutMdPath, 'utf8');
+  assert.ok(!writtenMd.includes('## 6.') && cliOut.includes('no section 6'), 'nothing to map in a folder without code');
+  fs.writeFileSync(path.join(tmpDir, 'package.json'), '{}');
+  assert.ok(execSync(`node "${scriptPath}" checkout -m`, { cwd: tmpDir, encoding: 'utf8' }).includes('## 6. Codebase Mapping'));
   assert.ok(writtenMd.includes('checkout.png'));
   assert.ok(writtenMd.includes('Order Confirmation'));
 

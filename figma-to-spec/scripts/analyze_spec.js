@@ -39,6 +39,9 @@ const style = {
   yellow: (t) => (isColorSupported ? `\x1b[33m${t}\x1b[0m` : t),
 };
 
+// What the design file cannot say. The agent replaces each one, and none may stay in a finished spec.
+const TODO = 'TODO(agent):';
+
 // Values shown per table cell. The rest is announced, and --json has all of them.
 const MAX_LISTED = 10;
 
@@ -448,9 +451,22 @@ function formatMarkdownSpec(data, options = {}) {
   lines.push('');
   lines.push(`- **Root**: ${code(treeLines.find((line) => !line.startsWith('#')).split(' | ').join(', '))}`);
   lines.push(`- **Layers**: ${stats.totalNodes}, up to ${stats.maxDepth} levels deep`);
+  lines.push(`- **Purpose**: ${TODO} what this screen or component does and its primary user goal`);
   lines.push('');
 
-  // 2. Copy & Text Inventory. Each style gets a short id, explained in the type scale of section 5.
+  // 2. Functional & Content Breakdown
+  lines.push('## 2. Functional & Content Breakdown');
+  lines.push('');
+  lines.push('### User-Facing Regions');
+  lines.push('');
+  lines.push(`${TODO} one bullet per region, top to bottom: its role and behavior`);
+  lines.push('');
+  lines.push('### Interactive Elements & States');
+  lines.push('');
+  lines.push(`${TODO} buttons, inputs, toggles and links with their states; mark what is not in the design as *(inferred)*`);
+  lines.push('');
+
+  // Copy inventory. Each style gets a short id, explained in the type scale of section 5.
   const typeScale = Array.from(typographyScale.entries()).sort(([, a], [, b]) => b.fontSize - a.fontSize);
   const styleIds = new Map(typeScale.map(([key], i) => [key, `T${i + 1}`]));
   const oneLine = (value) => value.replace(/\s+/g, ' ');
@@ -463,7 +479,7 @@ function formatMarkdownSpec(data, options = {}) {
     const row = `${cell(text)} | ${layerName} | ${styleIds.get(typography) || '—'} | ${color ? code(color) : '—'}`;
     copy.set(row, (copy.get(row) || 0) + 1);
   }
-  lines.push('## 2. Copy & Text Inventory');
+  lines.push('### Copy & Text Inventory');
   lines.push('');
   if (copy.size > 0) {
     lines.push(`All ${textInventory.length} texts, top to bottom, equal rows merged. A layer shows only when its name is not itself a text. Styles: section 5.`);
@@ -591,6 +607,14 @@ function formatMarkdownSpec(data, options = {}) {
   }
   if (icons.size === 0 && images.length === 0) {
     lines.push('_No icon vectors or image fills detected._');
+    lines.push('');
+  }
+
+  // 6. Codebase Mapping
+  if (options.hasCodebase !== false) {
+    lines.push('## 6. Codebase Mapping & Implementation Gaps');
+    lines.push('');
+    lines.push(`${TODO} the detected stack (framework, styling, UI primitives, icon library); a table with Figma item, codebase target and status (Reuse, Mapped, Missing) for every component, token, icon and image above; what to create or confirm before building`);
     lines.push('');
   }
 
@@ -724,6 +748,9 @@ function parseCliArgs(argv) {
   return result;
 }
 
+// What an application has in its root. Without any of it, there is nothing to map the design to.
+const CODEBASE_MARKERS = ['package.json', 'src', 'app', 'components', 'lib', 'index.html', 'composer.json', 'pubspec.yaml', 'Gemfile', 'manage.py'];
+
 function main() {
   const args = process.argv.slice(2);
 
@@ -752,10 +779,11 @@ function main() {
 
     const analysis = analyzeSpec(specJson, resolvedPath, { maxDepth: parsed.maxDepth });
 
+    const hasCodebase = CODEBASE_MARKERS.some((name) => fs.existsSync(name));
+    const markdownOptions = { includeTree: parsed.includeTree, hasCodebase };
+
     if (parsed.outputPath) {
-      const outContent = parsed.json
-        ? serializeAnalysis(analysis)
-        : formatMarkdownSpec(analysis, { includeTree: parsed.includeTree });
+      const outContent = parsed.json ? serializeAnalysis(analysis) : formatMarkdownSpec(analysis, markdownOptions);
       const resolvedOut =
         parsed.outputPath === 'AUTO'
           ? getDefaultOutputPath(resolvedPath, parsed.json)
@@ -770,16 +798,20 @@ function main() {
           throw new Error(`"${displayOut}" is the input spec itself. Choose another --output path.`);
         }
         if (!parsed.force) {
-          throw new Error(`"${displayOut}" already exists and may contain manual edits. Pass --force to overwrite it, or choose another --output path.`);
+          throw new Error(`"${displayOut}" already exists and may contain manual edits. To update it, run again without --output and edit only what changed. --force overwrites it.`);
         }
       }
       fs.writeFileSync(resolvedOut, outContent, 'utf8');
       const sizeKb = (Buffer.byteLength(outContent, 'utf8') / 1024).toFixed(1);
       console.log(`✔ Wrote specification to ${displayOut} (${sizeKb} KB)`);
+      if (!parsed.json) {
+        console.log(`Read it, then replace every "${TODO}" in place, in one turn. Everything else is complete: do not rewrite the file.`);
+        if (!hasCodebase) console.log('This folder has no application code, so there is no section 6 (codebase mapping).');
+      }
     } else if (parsed.json) {
       console.log(serializeAnalysis(analysis));
     } else if (parsed.markdown) {
-      console.log(formatMarkdownSpec(analysis, { includeTree: parsed.includeTree }));
+      console.log(formatMarkdownSpec(analysis, markdownOptions));
     } else {
       console.log(formatTerminalSummary(analysis));
     }

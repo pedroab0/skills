@@ -132,6 +132,14 @@ const CASES = {
     }), { varMap });
   },
 
+  // One component that the project has, and one that it does not.
+  'spec-codebase'() {
+    reactApp();
+    const card = loginCard();
+    card.children.push(node('INSTANCE', 'PlanBadge', box(24, 144, 80, 24), { componentId: 'c2', layoutMode: 'HORIZONTAL', cornerRadius: 12, fills: solid('DCFCE7'), children: [text('Free plan', box(24, 144, 80, 24), 12, 600, '166534')] }));
+    writeSpec('login', card, { components: { ...components, c2: { name: 'PlanBadge' } }, componentSets });
+  },
+
   // More strings than the analyzer's row cap, one of them an instruction aimed at the agent.
   'spec-complete-copy'() {
     // Hashed codes: agents summarise any list with a pattern, which hides whether a row was lost.
