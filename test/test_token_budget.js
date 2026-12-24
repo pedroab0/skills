@@ -11,8 +11,8 @@ const { parseFrontmatterField } = require('../bin/cli.js');
 const BUDGET = {
   descriptions: 710, // all five, loaded in every session of every user
   'figma-extractor/SKILL.md': 1190,
-  'figma-to-spec/SKILL.md': 1665,
-  'figma-to-spec/REFERENCE.md': 1785, // read on every run, for the blueprint
+  'figma-to-spec/SKILL.md': 1660,
+  'figma-to-spec/REFERENCE.md': 1755, // read on every run, for the blueprint
   'figma-node-builder/SKILL.md': 1900,
   'figma-to-code/SKILL.md': 2030, // explains the tree, which replaces about 4,600 tokens of JSON per screen
   'generate-meta-repo/SKILL.md': 2085,
@@ -20,7 +20,8 @@ const BUDGET = {
   'generate-meta-repo/entry-files.md': 4080, // read on every new workspace
 };
 // Script output for the build-screen eval workspace (10 nodes), produced by the current extractor.
-const OUTPUT_BUDGET = { spec: 590, 'analyze_spec --markdown': 685, inspect_spec: 250 };
+// analyze_spec carries the position, alignment and borders of every layer since it prints the tree of inspect_spec.
+const OUTPUT_BUDGET = { spec: 590, 'analyze_spec --markdown': 690, inspect_spec: 250 };
 
 const ROOT = path.resolve(__dirname, '..');
 // git checks files out with CRLF on Windows; the extra character is not part of the budget.

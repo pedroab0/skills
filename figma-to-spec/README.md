@@ -39,7 +39,7 @@ flowchart LR
 
 1. **Overview**: Root frame name, dimensions, layout mode, source links, and functional goal.
 2. **Functional & Content Breakdown**: User-facing regions, complete copy/text inventory, interactive elements, and inferred UI states.
-3. **Layout & Structure Tree**: Indented container hierarchy with `layoutMode`, gaps, padding, alignment, and sizing.
+3. **Layout & Structure Tree**: One line per layer, in visual order, with position, size, gaps, padding, alignment, colors, borders and typography. It is the same tree the builder skills read.
 4. **Component Inventory**: Every `INSTANCE` node, occurrence counts, and normalized variant/prop combinations.
 5. **Design Tokens & Visual System**: Semantic tokens vs raw hex colors, spacing/radii tokens, typography scale, effects, normalized icon list, and image layers.
 6. **Codebase Mapping & Implementation Gaps** *(Codebase Mode)*: Reuse mapping against existing project components/tokens/icons, missing items (`TODO`s), and an implementation checklist.

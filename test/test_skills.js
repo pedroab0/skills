@@ -192,10 +192,10 @@ for (const flag of copyTemplatesHelpFlags) {
   );
 }
 
-// 8. The two builders ship the same tree printer and SVG saver
-for (const file of ['inspect_spec.js', 'save_svgs.js']) {
-  const [script, copy] = ['figma-node-builder', 'figma-to-code'].map((s) => fs.readFileSync(path.join(ROOT_DIR, s, 'scripts', file)));
-  assert.ok(script.equals(copy), `figma-node-builder and figma-to-code must ship the same ${file}`);
+// 8. The skills that read a spec ship the same tree printer, and the builders the same SVG saver
+for (const [file, skill] of [['inspect_spec.js', 'figma-to-code'], ['inspect_spec.js', 'figma-to-spec'], ['save_svgs.js', 'figma-to-code']]) {
+  const [script, copy] = ['figma-node-builder', skill].map((s) => fs.readFileSync(path.join(ROOT_DIR, s, 'scripts', file)));
+  assert.ok(script.equals(copy), `figma-node-builder and ${skill} must ship the same ${file}`);
 }
 
 // 9. The three fetchers extract a design the same way. Only their command lines differ.

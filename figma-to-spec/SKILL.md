@@ -41,13 +41,13 @@ If stderr returns a JSON error payload, follow [Errors](#errors) and stop.
 
 **2. Analyze the AST spec**
 
-Run the analyzer with `--markdown` instead of reading large raw JSON into context:
+Run the analyzer with `--markdown`:
 
 ```bash
 node "<skill-dir>/scripts/analyze_spec.js" .specs/<name>.json --markdown
 ```
 
-For large frames or alternate output formats (`--max-depth`, `--no-tree`, `--json`, `--output`), see [REFERENCE.md](REFERENCE.md). Read specific sections of the raw AST spec only when the analyzer output is not enough. If a companion `.specs/<name>.png` exists, inspect it to verify visual hierarchy and states.
+It prints the whole design: every text, and a tree with one line per layer in visual order. **Do not open the JSON**, it has nothing more to add. Any cut is announced (`+N more`, `Tree truncated`). For other formats, see [REFERENCE.md](REFERENCE.md). If a companion `.specs/<name>.png` exists, inspect it to verify visual hierarchy and states.
 
 **3. Detect host codebase context (Dual Mode)**
 

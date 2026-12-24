@@ -17,6 +17,17 @@
 
 const fs = require('fs');
 const path = require('path');
+const {
+  decodeTextBuffer,
+  resolveSpecPath,
+  dropMissingSvgs,
+  describePaint,
+  strokesOf,
+  describeEffects,
+  describeTypography,
+  inVisualOrder,
+  formatTree,
+} = require('./inspect_spec.js');
 
 // ANSI colors & styling
 const isColorSupported = !process.env.NO_COLOR && (process.stdout.isTTY || process.env.FORCE_COLOR);
@@ -28,48 +39,12 @@ const style = {
   yellow: (t) => (isColorSupported ? `\x1b[33m${t}\x1b[0m` : t),
 };
 
-const DEFAULT_MAX_DEPTH = 6;
-const MAX_TEXT_ENTRIES = 120;
+// Values shown per table cell. The rest is announced, and --json has all of them.
+const MAX_LISTED = 10;
 
 // -----------------------------------------------------------------------------
-// Path & Encoding Resolution
+// Default Output Path
 // -----------------------------------------------------------------------------
-
-function decodeTextBuffer(buf) {
-  if (!Buffer.isBuffer(buf)) {
-    const str = String(buf || '');
-    return str.charCodeAt(0) === 0xfeff ? str.slice(1) : str;
-  }
-  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
-    return buf.toString('utf16le', 2);
-  }
-  const str = buf.toString('utf8');
-  return str.charCodeAt(0) === 0xfeff ? str.slice(1) : str;
-}
-
-function resolveSpecPath(inputPath) {
-  if (!inputPath || typeof inputPath !== 'string') {
-    throw new Error('Please specify a specification file (e.g. .specs/card.json or card)');
-  }
-
-  const raw = inputPath.trim();
-  const candidates = [
-    raw,
-    raw.endsWith('.json') ? raw : `${raw}.json`,
-    path.join('.specs', raw),
-    path.join('.specs', raw.endsWith('.json') ? raw : `${raw}.json`),
-    path.join(process.cwd(), '.specs', raw.endsWith('.json') ? raw : `${raw}.json`),
-  ];
-
-  for (const c of candidates) {
-    const resolved = path.resolve(c);
-    if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
-      return resolved;
-    }
-  }
-
-  throw new Error(`Spec file not found for "${inputPath}". Looked in:\n  • ${candidates.slice(0, 3).join('\n  • ')}`);
-}
 
 function getDefaultOutputPath(specFilePath, isJson = false) {
   const dir = specFilePath ? path.dirname(specFilePath) : path.resolve('.specs');
@@ -93,9 +68,27 @@ function normalizeIconName(rawName) {
   return cleaned || rawName.trim().toLowerCase();
 }
 
-function isIconLikeName(name) {
-  if (!name || typeof name !== 'string') return false;
-  return /^(?:icons?|ic|ico)[\/_\-\s]/i.test(name.trim());
+// "icon/x", "ic_x" or "ico-x". A component may also be called just "Icons", with the glyph in a prop.
+const ICON_PREFIX = /^(?:icons?|ic|ico)[\/_\-\s]/i;
+const ICON_COMPONENT = /^(?:icons?|ic|ico)$/i;
+const GENERIC_VECTOR = /^vectors?\b/i;
+
+// The name of the icon this layer is, or null.
+function iconNameOf(node, insideComponent) {
+  const name = node.name || '';
+  if (node.type === 'INSTANCE') {
+    const component = (node.component && node.component.name) || name;
+    if (ICON_COMPONENT.test(component)) {
+      const glyph = Object.entries(node.props || {}).find(
+        ([key, value]) => typeof value === 'string' && /[a-z]/i.test(value) && !/size|state|status|style|weight|colou?r|theme/i.test(key),
+      );
+      return glyph ? glyph[1] : component;
+    }
+    return node.svg || ICON_PREFIX.test(component) || ICON_PREFIX.test(name) ? component : null;
+  }
+  // The strokes of an icon component are not icons themselves.
+  if (insideComponent && GENERIC_VECTOR.test(name)) return null;
+  return node.type === 'VECTOR' || node.isSvg || ICON_PREFIX.test(name) ? name || 'vector' : null;
 }
 
 function formatDimensions(bounds) {
@@ -121,20 +114,27 @@ function formatPropsSummary(props) {
   return keys.map((k) => `${k}=${JSON.stringify(props[k])}`).join(' ');
 }
 
-function escapeMarkdownCell(str) {
-  return String(str == null ? '' : str)
-    .replace(/\|/g, '\\|')
-    .replace(/\r?\n/g, ' ')
-    .trim();
+// Text for a table cell, as in the design: no hidden HTML comment, no broken column, line breaks kept.
+function cell(value) {
+  return String(value == null ? '' : value).trim().replace(/[\\|<`]/g, '\\$&').replace(/\r\n|[\r\n\u2028]/g, '<br>');
 }
 
-function getPrimaryColorSummary(fills) {
-  if (!Array.isArray(fills) || fills.length === 0) return '';
-  const solid = fills.find((f) => f && (f.token || f.color));
-  if (!solid) return '';
-  if (solid.token && solid.color) return `\`${solid.token}\` (\`${solid.color}\`)`;
-  if (solid.token) return `\`${solid.token}\``;
-  return `\`${solid.color}\``;
+// A code span has no escape for a backtick, and a backslash there breaks the escape of a pipe.
+function code(value) {
+  const text = String(value == null ? '' : value).trim().replace(/\s+/g, ' ');
+  return /[`\\]/.test(text) ? cell(text) : `\`${text.replace(/\|/g, '\\|')}\``;
+}
+
+function listSome(items) {
+  const rest = items.length - MAX_LISTED;
+  return items.slice(0, MAX_LISTED).join(', ') + (rest > 0 ? `, +${rest} more` : '');
+}
+
+// The same tree without the layers below a depth.
+function clipTree(node, depth) {
+  if (!node || !Array.isArray(node.children)) return node;
+  const { children, ...rest } = node;
+  return depth > 1 ? { ...rest, children: children.map((child) => clipTree(child, depth - 1)) } : rest;
 }
 
 // -----------------------------------------------------------------------------
@@ -142,8 +142,6 @@ function getPrimaryColorSummary(fills) {
 // -----------------------------------------------------------------------------
 
 function analyzeSpec(specData, specFilePath = '', options = {}) {
-  const maxDepth = Number.isInteger(options.maxDepth) && options.maxDepth > 0 ? options.maxDepth : DEFAULT_MAX_DEPTH;
-
   if (!specData || typeof specData !== 'object' || Array.isArray(specData)) {
     throw new Error('Invalid AST spec: expected a JSON object containing a Figma node tree.');
   }
@@ -185,8 +183,8 @@ function analyzeSpec(specData, specFilePath = '', options = {}) {
   };
 
   const tokens = {
-    semanticColors: new Map(), // token -> { hex, count, roles: Set }
-    rawColors: new Map(), // hex -> { count, roles: Set }
+    semanticColors: new Map(), // token -> { values: Set, count, roles: Set }
+    rawColors: new Map(), // hex or CSS gradient -> { count, roles: Set }
     spacing: new Map(), // token -> { value, count }
     radii: new Map(), // token -> { value, count }
     effects: new Map(), // label -> count
@@ -194,34 +192,40 @@ function analyzeSpec(specData, specFilePath = '', options = {}) {
 
   const instances = new Map(); // componentName -> { count, variants: Set, propShapes: Map<string, number>, parents: Set }
   const textInventory = [];
-  const typographyScale = new Map(); // key -> { fontFamily, fontSize, fontWeight, lineHeightPx, count }
+  const typographyScale = new Map(); // "token=Family size/line-height weight" -> { fontSize, count }
   const icons = new Map(); // normalizedName -> { rawNames: Set, dimensions: Set, count }
   const images = []; // { name, dimensions, scaleMode, cornerRadius, cornerRadiusToken }
-  const treeLines = [];
 
-  function addSemanticColor(tokenName, hex, role) {
-    if (!tokenName) return;
-    const key = String(tokenName);
-    let entry = tokens.semanticColors.get(key);
-    if (!entry) {
-      entry = { hex: hex || '', count: 0, roles: new Set() };
-      tokens.semanticColors.set(key, entry);
-    }
+  function addColor(token, value, role) {
+    const color = value.startsWith('#') ? value.toUpperCase() : value;
+    const [map, key] = token ? [tokens.semanticColors, token.trim()] : [tokens.rawColors, color];
+    if (!map.has(key)) map.set(key, { ...(token && { values: new Set() }), count: 0, roles: new Set() });
+    const entry = map.get(key);
     entry.count++;
-    if (hex && !entry.hex) entry.hex = hex;
-    if (role) entry.roles.add(role);
+    entry.roles.add(role);
+    if (token) entry.values.add(color);
   }
 
-  function addRawColor(hex, role) {
-    if (!hex) return;
-    const key = String(hex).toUpperCase();
-    let entry = tokens.rawColors.get(key);
-    if (!entry) {
-      entry = { count: 0, roles: new Set() };
-      tokens.rawColors.set(key, entry);
+  function addPaints(paints, bounds, role) {
+    for (const paint of (Array.isArray(paints) ? paints : []).filter(Boolean)) {
+      if (paint.type === 'IMAGE') continue;
+      addColor(paint.token, describePaint(typeof paint === 'string' ? paint : { ...paint, token: undefined }, bounds), role);
+      for (const stop of paint.stops || []) if (stop.token) addColor(stop.token, stop.color, 'gradient');
     }
+  }
+
+  // The alignment, the line limit and the link belong to one layer, not to the type scale.
+  function typographyKey(t) {
+    if (!t || !(t.fontFamily || t.fontSize)) return '';
+    return describeTypography({ ...t, textAlignHorizontal: undefined, textAlignVertical: undefined, maxLines: undefined, link: undefined });
+  }
+
+  function addTypography(typography) {
+    const key = typographyKey(typography);
+    if (!key) return;
+    const entry = typographyScale.get(key) || { fontSize: typography.fontSize || 0, count: 0 };
     entry.count++;
-    if (role) entry.roles.add(role);
+    typographyScale.set(key, entry);
   }
 
   function addScaleToken(map, tokenName, value) {
@@ -249,50 +253,7 @@ function analyzeSpec(specData, specFilePath = '', options = {}) {
     if (dim) entry.dimensions.add(dim);
   }
 
-  function formatTreeNode(node, depth) {
-    const indent = '  '.repeat(depth - 1);
-    const type = node.type || 'UNKNOWN';
-    const name = node.name || 'Unnamed';
-    const parts = [];
-
-    if (type === 'INSTANCE' && node.component && node.component.name) {
-      parts.push(`<${node.component.name} />`);
-      const propStr = formatPropsSummary(node.props);
-      if (propStr) parts.push(`{${propStr.slice(0, 60)}${propStr.length > 60 ? '...' : ''}}`);
-    }
-
-    if (node.layoutMode && node.layoutMode !== 'NONE') {
-      const dir = node.layoutMode === 'HORIZONTAL' ? 'row' : 'col';
-      const layoutBits = [dir];
-      if (node.layoutWrap === 'WRAP') layoutBits.push('wrap');
-      if (node.itemSpacing != null && node.itemSpacing !== 0) {
-        layoutBits.push(node.itemSpacingToken ? `gap:${node.itemSpacing}px(${node.itemSpacingToken})` : `gap:${node.itemSpacing}px`);
-      }
-      const pad = formatPadding(node.padding);
-      if (pad) {
-        layoutBits.push(node.paddingToken ? `pad:${pad}(${node.paddingToken})` : `pad:${pad}`);
-      }
-      parts.push(`[${layoutBits.join(', ')}]`);
-    }
-
-    const dim = formatDimensions(node.bounds);
-    if (dim && (depth === 1 || type === 'FRAME' || type === 'COMPONENT' || type === 'INSTANCE' || node.isSvg)) {
-      parts.push(dim);
-    }
-
-    if (type === 'TEXT' && node.characters) {
-      const clean = node.characters.trim().replace(/\s+/g, ' ');
-      if (clean) {
-        const preview = clean.length > 48 ? `${clean.slice(0, 45)}...` : clean;
-        parts.push(`"${preview}"`);
-      }
-    }
-
-    const suffix = parts.length > 0 ? ` — ${parts.join(' ')}` : '';
-    return `${indent}- **${name}** \`${type}\`${suffix}`;
-  }
-
-  function walk(node, depth = 1, parentName = null) {
+  function walk(node, depth = 1, parentName = null, insideComponent = false) {
     if (!node || typeof node !== 'object') return;
 
     stats.totalNodes++;
@@ -300,10 +261,6 @@ function analyzeSpec(specData, specFilePath = '', options = {}) {
 
     const type = node.type || 'UNKNOWN';
     stats.typesCount[type] = (stats.typesCount[type] || 0) + 1;
-
-    if (depth <= maxDepth) {
-      treeLines.push(formatTreeNode(node, depth));
-    }
 
     // Component Instances
     const isInstance = type === 'INSTANCE' || Boolean(node.component && node.component.name);
@@ -321,19 +278,18 @@ function analyzeSpec(specData, specFilePath = '', options = {}) {
       const shape = formatPropsSummary(node.props) || '(default)';
       entry.propShapes.set(shape, (entry.propShapes.get(shape) || 0) + 1);
       if (parentName) entry.parents.add(parentName);
-
-      if (isIconLikeName(compName) || isIconLikeName(node.name)) {
-        recordIcon(compName || node.name, node.bounds);
+      for (const text of node.texts || []) {
+        textInventory.push({ layer: compName, text, typography: '', color: '', parent: parentName });
       }
     }
 
     // Icons / Vectors
-    if (type === 'VECTOR' || node.isSvg === true || (!isInstance && isIconLikeName(node.name))) {
-      recordIcon(node.name || 'vector', node.bounds);
-    }
+    const iconName = iconNameOf(node, insideComponent);
+    if (iconName) recordIcon(iconName, node.bounds);
 
     // Spacing & Radii Tokens
-    if (node.itemSpacingToken) {
+    // With SPACE_BETWEEN the stored gap is whatever was left over, not a design value.
+    if (node.itemSpacingToken && node.primaryAxisAlignItems !== 'SPACE_BETWEEN') {
       addScaleToken(tokens.spacing, node.itemSpacingToken, node.itemSpacing != null ? `${node.itemSpacing}px` : '');
     }
     if (node.paddingToken) {
@@ -341,110 +297,57 @@ function analyzeSpec(specData, specFilePath = '', options = {}) {
       addScaleToken(tokens.spacing, node.paddingToken, padVal || '');
     }
     if (node.cornerRadiusToken) {
-      addScaleToken(tokens.radii, node.cornerRadiusToken, node.cornerRadius != null ? `${node.cornerRadius}px` : '');
+      addScaleToken(tokens.radii, node.cornerRadiusToken, [].concat(node.cornerRadius ?? node.cornerRadii ?? []).map((v) => `${v}px`).join(' '));
     }
 
-    // Fills (Colors + Images)
-    if (Array.isArray(node.fills)) {
-      for (const fill of node.fills) {
-        if (!fill || typeof fill !== 'object') continue;
-        if (fill.type === 'IMAGE') {
-          images.push({
-            name: node.name || 'Image',
-            dimensions: formatDimensions(node.bounds) || 'Fluid',
-            scaleMode: fill.scaleMode || 'FILL',
-            cornerRadius: node.cornerRadius != null ? `${node.cornerRadius}px` : null,
-            cornerRadiusToken: node.cornerRadiusToken || null,
-          });
-        } else if (fill.token) {
-          addSemanticColor(fill.token, fill.color || '', 'fill');
-        } else if (fill.color) {
-          addRawColor(fill.color, 'fill');
-        }
-      }
+    // Colors, images and effects
+    addPaints(node.fills, node.bounds, 'fill');
+    addPaints(strokesOf(node), node.bounds, 'stroke');
+    for (const fill of Array.isArray(node.fills) ? node.fills : []) {
+      if (!fill || fill.type !== 'IMAGE') continue;
+      images.push({
+        name: node.name || 'Image',
+        dimensions: formatDimensions(node.bounds) || 'Fluid',
+        scaleMode: fill.scaleMode || 'FILL',
+        cornerRadius: node.cornerRadius != null ? `${node.cornerRadius}px` : null,
+        cornerRadiusToken: node.cornerRadiusToken || null,
+      });
     }
-
-    // Strokes
-    if (Array.isArray(node.strokes)) {
-      for (const stroke of node.strokes) {
-        if (!stroke || typeof stroke !== 'object') continue;
-        if (stroke.token) {
-          addSemanticColor(stroke.token, stroke.color || '', 'stroke');
-        } else if (stroke.color) {
-          addRawColor(stroke.color, 'stroke');
-        }
-      }
-    }
-
-    // Effects
-    if (Array.isArray(node.effects)) {
-      for (const eff of node.effects) {
-        if (!eff || typeof eff !== 'object') continue;
-        const effType = eff.type || 'EFFECT';
-        const parts = [effType];
-        if (eff.radius != null) parts.push(`blur:${eff.radius}px`);
-        if (eff.offset && (eff.offset.x != null || eff.offset.y != null)) {
-          parts.push(`offset:${eff.offset.x || 0},${eff.offset.y || 0}`);
-        }
-        if (eff.color) parts.push(eff.color);
-        const key = parts.join(' ');
-        tokens.effects.set(key, (tokens.effects.get(key) || 0) + 1);
-      }
+    if (Array.isArray(node.effects) && node.effects.length) {
+      const key = describeEffects(node);
+      tokens.effects.set(key, (tokens.effects.get(key) || 0) + 1);
     }
 
     // Typography & Text Inventory
     if (type === 'TEXT') {
-      const styleObj = node.typography || node.style || {};
-      const fontFamily = styleObj.fontFamily || 'Default';
-      const fontSize = styleObj.fontSize != null ? Math.round(styleObj.fontSize) : null;
-      const fontWeight = styleObj.fontWeight != null ? styleObj.fontWeight : null;
-      const lineHeightPx = styleObj.lineHeightPx != null ? Math.round(styleObj.lineHeightPx) : null;
-
-      const scaleKey = `${fontFamily}|${fontSize || ''}|${fontWeight || ''}|${lineHeightPx || ''}`;
-      const existingScale = typographyScale.get(scaleKey);
-      if (existingScale) {
-        existingScale.count++;
-      } else {
-        typographyScale.set(scaleKey, {
-          fontFamily,
-          fontSize,
-          fontWeight,
-          lineHeightPx,
-          count: 1,
-        });
+      const typography = typographyKey(node.typography || node.style);
+      addTypography(node.typography || node.style);
+      // A text with mixed styles: count only the parts that differ from the layer.
+      for (const segment of node.segments || []) {
+        if (JSON.stringify(segment.fills) !== JSON.stringify(node.fills)) addPaints(segment.fills, node.bounds, 'fill');
+        if (typographyKey(segment.typography) !== typography) addTypography(segment.typography);
       }
-
-      const cleanText = typeof node.characters === 'string' ? node.characters.trim().replace(/\s+/g, ' ') : '';
-      if (cleanText && textInventory.length < MAX_TEXT_ENTRIES) {
-        const typoSummary = [
-          fontFamily,
-          fontSize != null ? `${fontSize}px` : null,
-          fontWeight != null ? `w${fontWeight}` : null,
-          lineHeightPx != null ? `lh:${lineHeightPx}px` : null,
-        ]
-          .filter(Boolean)
-          .join(' / ');
-
+      const text = typeof node.characters === 'string' ? node.characters.trim() : '';
+      if (text) {
         textInventory.push({
           layer: node.name || 'Text',
-          text: cleanText,
-          typography: typoSummary,
-          color: getPrimaryColorSummary(node.fills),
-          parent: parentName || null,
+          text,
+          typography,
+          color: (node.fills || []).map((p) => (p.token ? p.token.trim() : describePaint(p, node.bounds))).join(' + '),
+          parent: parentName,
         });
       }
     }
 
     // Traverse children
-    if (Array.isArray(node.children)) {
-      const currentName = node.name || parentName;
-      for (const child of node.children) {
-        walk(child, depth + 1, currentName);
-      }
-    }
+    for (const child of inVisualOrder(node)) walk(child.node, depth + 1, node.name || parentName, insideComponent || isInstance);
   }
 
   walk(root, 1, null);
+
+  if (specFilePath) dropMissingSvgs(root, path.dirname(specFilePath));
+  const { maxDepth = null } = options;
+  const treeLines = formatTree({ ...specData, node: maxDepth ? clipTree(root, maxDepth) : root }).split('\n');
 
   // Companion Preview Image Resolution
   let companionImage = null;
@@ -487,6 +390,7 @@ function analyzeSpec(specData, specFilePath = '', options = {}) {
     stats,
     treeLines,
     maxDepthUsed: maxDepth,
+    tokensUnavailable: specData.tokensUnavailable || null,
     textInventory,
     typographyScale,
     instances,
@@ -510,6 +414,7 @@ function formatMarkdownSpec(data, options = {}) {
     stats,
     treeLines,
     maxDepthUsed,
+    tokensUnavailable,
     textInventory,
     typographyScale,
     instances,
@@ -525,14 +430,10 @@ function formatMarkdownSpec(data, options = {}) {
     ? `${Math.round(rootLayout.width)}×${Math.round(rootLayout.height)}px`
     : 'Fluid';
 
-  let layoutModeStr = 'Absolute / Static';
-  if (rootLayout.layoutMode === 'VERTICAL') layoutModeStr = 'Vertical Flex (Column)';
-  else if (rootLayout.layoutMode === 'HORIZONTAL') layoutModeStr = 'Horizontal Flex (Row)';
-
-  lines.push(`# ${rootLayout.name} — UI & Functional Specification`);
+  lines.push(`# ${cell(rootLayout.name)} — UI & Functional Specification`);
   lines.push('');
 
-  const metaParts = [`Source: \`${specLabel}\``, `Dimensions: \`${dimStr}\``];
+  const metaParts = [`Source: ${code(specLabel)}`, `Dimensions: \`${dimStr}\``];
   if (companionImage && companionImage.exists) {
     metaParts.push(`Preview: \`${path.basename(companionImage.path)}\``);
   }
@@ -545,41 +446,31 @@ function formatMarkdownSpec(data, options = {}) {
   // 1. Overview
   lines.push('## 1. Overview');
   lines.push('');
-  lines.push('| Property | Value |');
-  lines.push('| :--- | :--- |');
-  lines.push(`| **Root Frame** | \`${escapeMarkdownCell(rootLayout.name)}\` (\`${rootLayout.type}\`) |`);
-  lines.push(`| **Dimensions** | \`${dimStr}\` |`);
-  lines.push(`| **Layout Mode** | ${layoutModeStr}${rootLayout.layoutWrap === 'WRAP' ? ' (Wrap)' : ''} |`);
-  if (rootLayout.padding) {
-    const padStr = formatPadding(rootLayout.padding) || '0px';
-    const tokenSuffix = rootLayout.paddingToken ? ` (\`${rootLayout.paddingToken}\`)` : '';
-    lines.push(`| **Padding** | \`${padStr}\`${tokenSuffix} |`);
-  }
-  if (rootLayout.itemSpacing) {
-    const tokenSuffix = rootLayout.itemSpacingToken ? ` (\`${rootLayout.itemSpacingToken}\`)` : '';
-    lines.push(`| **Item Spacing (Gap)** | \`${rootLayout.itemSpacing}px\`${tokenSuffix} |`);
-  }
-  if (rootLayout.cornerRadius) {
-    const tokenSuffix = rootLayout.cornerRadiusToken ? ` (\`${rootLayout.cornerRadiusToken}\`)` : '';
-    lines.push(`| **Corner Radius** | \`${rootLayout.cornerRadius}px\`${tokenSuffix} |`);
-  }
-  lines.push(`| **AST Metrics** | ${stats.totalNodes} nodes (max depth ${stats.maxDepth}) |`);
-  if (companionImage) {
-    lines.push(`| **Companion Preview** | \`${path.basename(companionImage.path)}\` (${companionImage.exists ? 'Available' : 'Not downloaded'}) |`);
-  }
+  lines.push(`- **Root**: ${code(treeLines.find((line) => !line.startsWith('#')).split(' | ').join(', '))}`);
+  lines.push(`- **Layers**: ${stats.totalNodes}, up to ${stats.maxDepth} levels deep`);
   lines.push('');
 
-  // 2. Copy & Text Inventory
+  // 2. Copy & Text Inventory. Each style gets a short id, explained in the type scale of section 5.
+  const typeScale = Array.from(typographyScale.entries()).sort(([, a], [, b]) => b.fontSize - a.fontSize);
+  const styleIds = new Map(typeScale.map(([key], i) => [key, `T${i + 1}`]));
+  const oneLine = (value) => value.replace(/\s+/g, ' ');
+  const allTexts = new Set(textInventory.map((item) => oneLine(item.text)));
+  const copy = new Map();
+  for (const { layer, text, typography, color } of textInventory) {
+    // Figma names a text layer after its first content, and the copies of a component keep that name. The extractors end long names with "…".
+    const isText = allTexts.has(oneLine(layer)) || (layer.endsWith('…') && oneLine(text).startsWith(layer.slice(0, -1)));
+    const layerName = isText ? '' : code(layer);
+    const row = `${cell(text)} | ${layerName} | ${styleIds.get(typography) || '—'} | ${color ? code(color) : '—'}`;
+    copy.set(row, (copy.get(row) || 0) + 1);
+  }
   lines.push('## 2. Copy & Text Inventory');
   lines.push('');
-  if (textInventory.length > 0) {
-    lines.push('| Layer | Text | Typography | Color / Token |');
-    lines.push('| :--- | :--- | :--- | :--- |');
-    for (const item of textInventory) {
-      lines.push(
-        `| \`${escapeMarkdownCell(item.layer)}\` | ${escapeMarkdownCell(item.text)} | ${escapeMarkdownCell(item.typography)} | ${item.color || '—'} |`,
-      );
-    }
+  if (copy.size > 0) {
+    lines.push(`All ${textInventory.length} texts, top to bottom, equal rows merged. A layer shows only when its name is not itself a text. Styles: section 5.`);
+    lines.push('');
+    lines.push('| Text | Layer | Style | Color / Token | Uses |');
+    lines.push('| :--- | :--- | :--- | :--- | :--- |');
+    for (const [row, uses] of copy) lines.push(`| ${row} | ${uses} |`);
   } else {
     lines.push('_No text layers found in this specification._');
   }
@@ -587,14 +478,14 @@ function formatMarkdownSpec(data, options = {}) {
 
   // 3. Layout & Structure Tree
   if (includeTree) {
-    lines.push(`## 3. Layout & Structure Tree (up to depth ${maxDepthUsed})`);
+    lines.push('## 3. Layout & Structure Tree');
     lines.push('');
-    for (const tl of treeLines) {
-      lines.push(tl);
-    }
-    if (stats.maxDepth > maxDepthUsed) {
+    lines.push('```text');
+    lines.push(...treeLines);
+    lines.push('```');
+    if (maxDepthUsed && stats.maxDepth > maxDepthUsed) {
       lines.push('');
-      lines.push(`_Tree truncated at depth ${maxDepthUsed} of ${stats.maxDepth}. Re-run with \`--max-depth ${stats.maxDepth}\` for full depth._`);
+      lines.push(`_Tree truncated at depth ${maxDepthUsed} of ${stats.maxDepth}. Re-run without \`--max-depth\` for the full tree._`);
     }
     lines.push('');
   }
@@ -606,12 +497,9 @@ function formatMarkdownSpec(data, options = {}) {
     lines.push('| Component | Count | Prop / Variant Shapes | Parent Contexts |');
     lines.push('| :--- | :--- | :--- | :--- |');
     for (const [compName, info] of instances.entries()) {
-      const shapes = Array.from(info.propShapes.entries())
-        .slice(0, 4)
-        .map(([shape, cnt]) => (cnt > 1 ? `\`${escapeMarkdownCell(shape)}\` (${cnt}x)` : `\`${escapeMarkdownCell(shape)}\``))
-        .join(', ');
-      const parents = Array.from(info.parents).slice(0, 3).map((p) => `\`${escapeMarkdownCell(p)}\``).join(', ') || 'Root';
-      lines.push(`| \`${escapeMarkdownCell(compName)}\` | ${info.count} | ${shapes} | ${parents} |`);
+      const shapes = listSome(Array.from(info.propShapes.entries()).map(([shape, cnt]) => (cnt > 1 ? `${code(shape)} (${cnt}x)` : code(shape))));
+      const parents = listSome(Array.from(info.parents).map(code)) || 'Root';
+      lines.push(`| ${code(compName)} | ${info.count} | ${shapes} | ${parents} |`);
     }
   } else {
     lines.push('_No external component instances detected (atomic layout)._');
@@ -625,23 +513,23 @@ function formatMarkdownSpec(data, options = {}) {
   lines.push('### Semantic Color Tokens');
   lines.push('');
   if (tokens.semanticColors.size > 0) {
-    lines.push('| Token | Fallback Hex | Roles | Uses |');
+    lines.push('| Token | Value | Roles | Uses |');
     lines.push('| :--- | :--- | :--- | :--- |');
     for (const [tokenName, info] of tokens.semanticColors.entries()) {
-      lines.push(`| \`${escapeMarkdownCell(tokenName)}\` | ${info.hex ? `\`${info.hex}\`` : '—'} | ${Array.from(info.roles).join(', ')} | ${info.count} |`);
+      lines.push(`| ${code(tokenName)} | ${listSome(Array.from(info.values).map(code))} | ${Array.from(info.roles).join(', ')} | ${info.count} |`);
     }
   } else {
-    lines.push('_No bound color tokens detected._');
+    lines.push(`_${tokensUnavailable || 'No bound color tokens detected.'}_`);
   }
   lines.push('');
 
   if (tokens.rawColors.size > 0) {
     lines.push('### Raw / Un-tokenized Colors');
     lines.push('');
-    lines.push('| Hex | Roles | Uses |');
+    lines.push('| Value | Roles | Uses |');
     lines.push('| :--- | :--- | :--- |');
     for (const [hex, info] of tokens.rawColors.entries()) {
-      lines.push(`| \`${hex}\` | ${Array.from(info.roles).join(', ')} | ${info.count} |`);
+      lines.push(`| ${code(hex)} | ${Array.from(info.roles).join(', ')} | ${info.count} |`);
     }
     lines.push('');
   }
@@ -649,15 +537,15 @@ function formatMarkdownSpec(data, options = {}) {
   lines.push('### Spacing, Radii & Effects');
   lines.push('');
   if (tokens.spacing.size > 0) {
-    const items = Array.from(tokens.spacing.entries()).map(([k, v]) => `\`${k}\`${v.value ? ` (${v.value})` : ''} ×${v.count}`);
+    const items = Array.from(tokens.spacing.entries()).map(([k, v]) => `${code(k)}${v.value ? ` (${v.value})` : ''} ×${v.count}`);
     lines.push(`- **Spacing Tokens**: ${items.join(', ')}`);
   }
   if (tokens.radii.size > 0) {
-    const items = Array.from(tokens.radii.entries()).map(([k, v]) => `\`${k}\`${v.value ? ` (${v.value})` : ''} ×${v.count}`);
+    const items = Array.from(tokens.radii.entries()).map(([k, v]) => `${code(k)}${v.value ? ` (${v.value})` : ''} ×${v.count}`);
     lines.push(`- **Radius Tokens**: ${items.join(', ')}`);
   }
   if (tokens.effects.size > 0) {
-    const items = Array.from(tokens.effects.entries()).map(([k, cnt]) => `\`${k}\` ×${cnt}`);
+    const items = Array.from(tokens.effects.entries()).map(([k, cnt]) => `${code(k)} ×${cnt}`);
     lines.push(`- **Effects**: ${items.join(', ')}`);
   }
   if (tokens.spacing.size === 0 && tokens.radii.size === 0 && tokens.effects.size === 0) {
@@ -667,15 +555,10 @@ function formatMarkdownSpec(data, options = {}) {
 
   lines.push('### Typography Scale');
   lines.push('');
-  if (typographyScale.size > 0) {
-    lines.push('| Font Family | Size | Weight | Line Height | Uses |');
-    lines.push('| :--- | :--- | :--- | :--- | :--- |');
-    const sorted = Array.from(typographyScale.values()).sort((a, b) => (b.fontSize || 0) - (a.fontSize || 0));
-    for (const t of sorted) {
-      lines.push(
-        `| ${escapeMarkdownCell(t.fontFamily)} | ${t.fontSize != null ? `${t.fontSize}px` : '—'} | ${t.fontWeight != null ? t.fontWeight : '—'} | ${t.lineHeightPx != null ? `${t.lineHeightPx}px` : '—'} | ${t.count} |`,
-      );
-    }
+  if (typeScale.length > 0) {
+    lines.push('| Style | Family size/line-height weight | Uses |');
+    lines.push('| :--- | :--- | :--- |');
+    for (const [key, { count }] of typeScale) lines.push(`| ${styleIds.get(key)} | ${code(key)} | ${count} |`);
   } else {
     lines.push('_No typography styles detected._');
   }
@@ -689,9 +572,7 @@ function formatMarkdownSpec(data, options = {}) {
     lines.push('| Normalized Name | Raw Layer Name(s) | Dimensions | Uses |');
     lines.push('| :--- | :--- | :--- | :--- |');
     for (const [norm, info] of icons.entries()) {
-      const rawList = Array.from(info.rawNames).slice(0, 3).map((r) => `\`${escapeMarkdownCell(r)}\``).join(', ');
-      const dims = Array.from(info.dimensions).slice(0, 2).join(', ') || '—';
-      lines.push(`| \`${escapeMarkdownCell(norm)}\` | ${rawList} | ${dims} | ${info.count} |`);
+      lines.push(`| ${code(norm)} | ${listSome(Array.from(info.rawNames).map(code))} | ${listSome(Array.from(info.dimensions)) || '—'} | ${info.count} |`);
     }
     lines.push('');
   }
@@ -702,9 +583,9 @@ function formatMarkdownSpec(data, options = {}) {
     lines.push('| :--- | :--- | :--- | :--- |');
     for (const img of images) {
       const rad = img.cornerRadiusToken
-        ? `\`${img.cornerRadiusToken}\`${img.cornerRadius ? ` (${img.cornerRadius})` : ''}`
+        ? `${code(img.cornerRadiusToken)}${img.cornerRadius ? ` (${img.cornerRadius})` : ''}`
         : img.cornerRadius || '—';
-      lines.push(`| \`${escapeMarkdownCell(img.name)}\` | \`${img.dimensions}\` | \`${img.scaleMode}\` | ${rad} |`);
+      lines.push(`| ${code(img.name)} | \`${img.dimensions}\` | \`${img.scaleMode}\` | ${rad} |`);
     }
     lines.push('');
   }
@@ -783,7 +664,7 @@ Options:
   --json, -j             Output the full structured JSON analysis
   --output [path], -o    Write output to a file (defaults to <dir>/<name>-ui.spec.md, or ui.spec.md)
   --force, -f            Overwrite an existing output file (its manual edits are lost)
-  --max-depth <number>   Maximum depth for the structural layout tree (default: 6)
+  --max-depth <number>   Maximum depth for the structural layout tree (default: no limit)
   --no-tree              Omit the structural layout tree section
   --help, -h             Show this help message
 
@@ -802,7 +683,7 @@ function parseCliArgs(argv) {
     json: false,
     outputPath: null,
     force: false,
-    maxDepth: DEFAULT_MAX_DEPTH,
+    maxDepth: null,
     includeTree: true,
     target: null,
   };

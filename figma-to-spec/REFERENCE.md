@@ -23,7 +23,7 @@ node "<skill-dir>/scripts/analyze_spec.js" <path-or-name> [options]
 | `--json` | `-j` | Output the full structured JSON analysis (tree, copy, instances, tokens, assets). |
 | `--output [path]` | `-o [path]` | Write the UI spec (or JSON with `--json`) directly to a file (defaults to `<dir>/<name>-ui.spec.md`, or `ui.spec.md`). |
 | `--force` | `-f` | Overwrite an existing output file, losing its manual edits. |
-| `--max-depth <number>` | | Maximum depth for the structural layout tree (positive integer; default: `6`). |
+| `--max-depth <number>` | | Maximum depth for the layout tree (positive integer; default: no limit). The other sections stay complete. |
 | `--no-tree` | | Omit the structural layout tree section from the output. |
 | `--help` | `-h` | Show the help message. |
 
@@ -71,15 +71,15 @@ Concise summary of what this screen or component does, its primary user goal, an
 - **Header / Hero / Form / Footer**: role and behavior of each section.
 
 ### Copy & Text Inventory
-| Layer | Text | Typography | Color / Token |
-| :--- | :--- | :--- | :--- |
-| `Title` | `"Confirm Order"` | Inter 20px / 600 (lh 28px) | `colors/text/primary` (`#111827`) |
+| Text | Layer | Style | Color / Token | Uses |
+| :--- | :--- | :--- | :--- | :--- |
+| Confirm Order | `Title` | T1 | `colors/text/primary` | 1 |
 
 ### Interactive Elements & States
 - Buttons, inputs, toggles, links, and inferred states (default, disabled, error, loading, empty).
 
 ## 3. Layout & Structure Tree
-Indented hierarchy of containers, component instances, and key layout properties (`HORIZONTAL`/`VERTICAL`, `gap`, `padding`, `bounds`).
+The analyzer's tree, in a `text` code block.
 
 ## 4. Component Inventory
 | Component | Count | Variants / Props | Usage Context |
@@ -94,10 +94,10 @@ Indented hierarchy of containers, component instances, and key layout properties
 - Bound spacing/radii tokens (`spacing/md`, `radii/lg`) and shadows/blurs.
 
 ### Typography Scale
-- Unique `(family, size, weight, line-height)` combinations and usage counts.
+- Each style id (`T1`) with its family, size, line height, weight and uses.
 
 ### Icons & Image Assets
-- **Icons**: normalized names (stripped of `icon/`, `ic_`, `ico-`) + dimensions.
+- **Icons**: normalized names + dimensions.
 - **Images**: layer name, dimensions, `scaleMode` (`FILL` → `object-cover`, `FIT` → `object-contain`), radius.
 
 ## 6. Codebase Mapping & Implementation Gaps *(Codebase Mode Only)*
