@@ -152,6 +152,22 @@ const layers = () => ({
   assert.strictEqual(richPlugin.nodeId, '1:2');
   console.log('  ✓ gradients, borders, tokens, styles, sizing, shadows and mixed text are the same from both sources');
 
+  // A line drawn horizontally and turned 90 degrees, a logo with two colors, and a group that the API gives the radius of its child
+  const rotated = { type: 'LINE', name: 'Divider', absoluteBoundingBox: { x: 10, y: 5, width: 0.0001, height: 83 }, strokes: [{ type: 'SOLID', color: blue }], strokeWeight: 1, strokeAlign: 'CENTER' };
+  const brand = { type: 'VECTOR', name: 'Brand', ...box(20, 5, 40, 20) };
+  const cards = { type: 'GROUP', name: 'Cards', ...box(0, 90, 50, 50), children: [{ type: 'RECTANGLE', name: 'Card', ...box(0, 90, 50, 50), cornerRadius: 6, fills: solid }, { ...texts, ...box(0, 90, 50, 20) }] };
+  const frame = { type: 'FRAME', name: 'Odd', ...box(0, 0, 200, 200) };
+  const { spec: oddPlugin } = await exportWithPlugin({
+    ...frame, exportAsync: async () => new Uint8Array(),
+    children: [{ ...rotated, width: 83, height: 0 }, { ...brand, fills: MIXED, fillStyleId: MIXED, vectorNetwork: { regions: [{ fills: [] }, { fills: [{ type: 'SOLID', color: blue }], fillStyleId: 'S:2' }, { fills: solid }] } }, cards],
+  }, names);
+  const oddRest = pruneFigmaNode({ ...frame, children: [rotated, { ...brand, fills: [{ type: 'SOLID', color: blue }], styles: { fill: 'S:2' } }, { ...cards, cornerRadius: 6 }] }, { styles: { 'S:2': { name: 'color/text' } } });
+  const oddTree = formatTree(oddPlugin).replace(/ \| svg \S+/g, '');
+  assert.ok(oddTree.includes('VECTOR Divider 0x83 | @10,5 ') && oddTree.includes('VECTOR Brand 40x20 | @20,5 | fill color/text=#0000FF'), oddTree);
+  assert.ok(oddTree.includes('GROUP Cards 50x50 | @0,90 | no-layout\n'), oddTree);
+  assert.strictEqual(formatTree(oddRest), oddTree);
+  console.log('  ✓ rotated lines, logos with several colors and groups are the same from both sources');
+
   const icon = (variant, svg) => ({
     type: 'INSTANCE', name: 'Icons', ...box(0, 0, 24, 24), componentProperties: { Tipo: { value: variant } },
     mainComponent: { name: `Tipo=${variant}`, parent: { type: 'COMPONENT_SET', name: 'Ícones' } },
@@ -167,18 +183,23 @@ const layers = () => ({
       icon('caret-left', 'left'), icon('caret-left', 'left again'), icon('broken', null),
       { type: 'VECTOR', name: 'Vector', fills: solid, ...box(0, 0, 5, 5), exportAsync: async () => 'one' },
       { type: 'VECTOR', name: 'Vector', fills: solid, ...box(9, 0, 5, 5), exportAsync: async () => 'two' },
+      { type: 'VECTOR', name: 'Clipped', fills: solid, ...box(200, 0, 5, 5), exportAsync: async ({ useAbsoluteBounds }) => {
+        if (!useAbsoluteBounds) throw new Error('no visible layers');
+        return 'whole';
+      } },
     ],
   });
   assert.deepStrictEqual(
     spec.children.map((c) => c.svg),
-    ['icones-caret-left', 'icones-caret-left', 'icones-broken', 'vector', 'vector-2'].map((n) => `my_card.svgs/${n}.svg`),
+    ['icones-caret-left', 'icones-caret-left', 'icones-broken', 'vector', 'vector-2', 'clipped'].map((n) => `my_card.svgs/${n}.svg`),
   );
-  assert.strictEqual(exported.svgCount, 4);
+  assert.strictEqual(exported.svgCount, 5);
   const svgs = await askSvgs(exported.exportId);
   assert.deepStrictEqual(Array.from(svgs.files, (f) => [f.name, f.data]), [
     ['my_card.svgs/icones-caret-left.svg', 'SVG:left'],
     ['my_card.svgs/vector.svg', 'one'],
     ['my_card.svgs/vector-2.svg', 'two'],
+    ['my_card.svgs/clipped.svg', 'whole'],
   ]);
   assert.deepStrictEqual([svgs.failed, svgs.stale], [1, false]);
   const old = await askSvgs(exported.exportId - 1);

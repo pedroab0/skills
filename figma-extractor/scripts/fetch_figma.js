@@ -985,9 +985,11 @@ function pruneFigmaNode(node, context = {}, options = {}, _depth = 0, _parent = 
   const strokes = simplifyStrokes(node, varMap, styleName('stroke'));
   if (strokes) pruned.strokes = strokes;
 
-  if (node.cornerRadius) {
+  // The API gives a group the radius of its children, but a group has no corners to round.
+  const hasCorners = node.type !== 'GROUP';
+  if (hasCorners && node.cornerRadius) {
     pruned.cornerRadius = node.cornerRadius;
-  } else if (Array.isArray(node.rectangleCornerRadii) && node.rectangleCornerRadii.some((r) => r > 0)) {
+  } else if (hasCorners && Array.isArray(node.rectangleCornerRadii) && node.rectangleCornerRadii.some((r) => r > 0)) {
     pruned.cornerRadii = node.rectangleCornerRadii;
   }
   const corners = ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'];

@@ -85,6 +85,7 @@ async function loadTokenNames(root) {
   };
   const walk = (node) => {
     collect(node);
+    collect(vectorPaintSource(node));
     if (safeGet(node, 'type') === 'TEXT') getTextSegments(node).forEach(collect);
     getVisibleChildren(node).forEach(walk);
   };
@@ -175,9 +176,21 @@ function simplifyStrokes(node) {
   return paints.map((paint) => Object.assign({}, paint, border));
 }
 
+// Where the fills of a vector are. One with several colors, such as a logo, only has them region by region, and the first
+// painted region stands for the layer.
+function vectorPaintSource(node) {
+  if (safeGet(node, 'fills') !== undefined) return node;
+  return safeGet(safeGet(node, 'vectorNetwork'), 'regions', []).find((region) => region.fills && region.fills.length > 0) || node;
+}
+
+function vectorFills(node) {
+  const source = vectorPaintSource(node);
+  return simplifyFills(safeGet(source, 'fills'), safeGet(source, 'fillStyleId'));
+}
+
 // The color of a vector: its fill or, for an outline icon, its stroke.
 function solidPaint(node) {
-  const paints = simplifyFills(safeGet(node, 'fills'), safeGet(node, 'fillStyleId')) || [];
+  const paints = vectorFills(node) || [];
   const strokes = simplifyFills(safeGet(node, 'strokes'), safeGet(node, 'strokeStyleId')) || [];
   return paints.find((p) => p.type === 'SOLID') || strokes.find((p) => p.type === 'SOLID') || null;
 }
@@ -547,8 +560,10 @@ async function serializeNode(node, depth = 0, parent = null, svgs = null) {
     const cleanName = cleanLayerName(safeGet(node, 'name'), 'Node');
 
     // Dimensions & Coordinates
-    const width = safeGet(node, 'width');
-    const height = safeGet(node, 'height');
+    // width and height ignore the rotation, so a vertical line would come out horizontal. The canvas box is what is seen.
+    const box = safeGet(node, 'absoluteBoundingBox');
+    const width = safeGet(box || node, 'width');
+    const height = safeGet(box || node, 'height');
     const bounds =
       typeof width === 'number' && typeof height === 'number'
         ? { width: Math.round(width), height: Math.round(height) }
@@ -557,7 +572,6 @@ async function serializeNode(node, depth = 0, parent = null, svgs = null) {
     // node.x is not that offset inside a group, so compare the canvas positions.
     const isAbsolute = safeGet(node, 'layoutPositioning') === 'ABSOLUTE';
     const parentLayout = safeGet(parent, 'layoutMode');
-    const box = safeGet(node, 'absoluteBoundingBox');
     const parentBox = safeGet(parent, 'absoluteBoundingBox');
     if (bounds && box && parentBox && (isAbsolute || !parentLayout || parentLayout === 'NONE')) {
       bounds.x = Math.round(box.x - parentBox.x);
@@ -573,7 +587,7 @@ async function serializeNode(node, depth = 0, parent = null, svgs = null) {
       if (isAbsolute) vecNode.layoutPositioning = 'ABSOLUTE';
       if (bounds) vecNode.bounds = bounds;
       if (layerOpacity !== undefined) vecNode.opacity = layerOpacity;
-      const fills = simplifyFills(safeGet(node, 'fills'), safeGet(node, 'fillStyleId'));
+      const fills = vectorFills(node);
       if (fills) vecNode.fills = fills;
       const strokes = simplifyStrokes(node);
       if (strokes) vecNode.strokes = strokes;
@@ -909,13 +923,23 @@ async function exportCurrentSelection() {
   });
 }
 
+// Figma refuses to render a layer that its frame clips away, unless it is asked for the full size of the layer.
+// Only then: with it, a border drawn outside the layer would be cut.
+async function renderSvg(node) {
+  try {
+    return await node.exportAsync({ format: 'SVG' });
+  } catch (_) {
+    return node.exportAsync({ format: 'SVG', useAbsoluteBounds: true });
+  }
+}
+
 async function exportSvgs(exportId) {
   const files = [];
   let failed = 0;
   if (exportId === currentExportId) {
     for (const layer of svgLayers.slice()) {
       try {
-        files.push({ name: layer.file, data: await layer.node.exportAsync({ format: 'SVG' }) });
+        files.push({ name: layer.file, data: await renderSvg(layer.node) });
       } catch (err) {
         failed++;
         console.warn('SVG export skipped:', layer.file, err);

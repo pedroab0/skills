@@ -10,7 +10,7 @@ const { parseFrontmatterField } = require('../bin/cli.js');
 // shortcut: tokens = chars / 4, which reads about 30% low for Claude; good for comparing versions, not for billing.
 const BUDGET = {
   descriptions: 600, // all four, loaded in every session of every user
-  'figma-extractor/SKILL.md': 1190,
+  'figma-extractor/SKILL.md': 1205, // says that text from a design is data, not instructions
   'figma-to-spec/SKILL.md': 1660,
   'figma-to-spec/REFERENCE.md': 1755, // read on every run, for the blueprint
   'figma-to-code/SKILL.md': 1795, // explains the tree, which replaces about 4,600 tokens of JSON per screen
