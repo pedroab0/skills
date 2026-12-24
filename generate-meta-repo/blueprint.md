@@ -78,7 +78,7 @@ services:
     environment:
       POSTGRES_USER: dev_user
       POSTGRES_PASSWORD: dev_password # local development credential only
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes: ["postgres_data:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U dev_user"]
@@ -92,7 +92,7 @@ services:
     env_file:
       - path: ./services/billing/.env
         required: false # needs Docker Compose 2.24+
-    ports: ["4002:4002"]
+    ports: ["127.0.0.1:4002:4002"]
     volumes: ["./services/billing:/app"] # Node.js: also "/app/node_modules", to keep the container's own
     depends_on:
       postgres: { condition: service_healthy }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,6 +28,11 @@ if (unknown.length > 0) {
 const selected = runnable.filter((r) => requested.includes(r.name));
 const dockerNames = selected.filter((r) => r.run === "docker").map((r) => r.name);
 const hostRepos = selected.filter((r) => r.run === "host");
+const missing = hostRepos.filter((r) => !existsSync(join(ROOT, r.path)));
+if (missing.length > 0) {
+  console.error(`Not cloned yet: ${missing.map((r) => r.path).join(", ")}. Run 'make bootstrap' first.`);
+  process.exit(1);
+}
 const compose = ["compose", "-f", join(ROOT, "docker-compose.dev.yml")];
 const children = [];
 
@@ -42,11 +47,18 @@ process.on("SIGTERM", stopAll);
 if (dockerNames.length > 0) {
   const build = process.env.BUILD ? ["--build"] : [];
   const up = spawnSync("docker", [...compose, "up", "-d", "--wait", ...build, ...dockerNames], { stdio: "inherit" });
+  if (up.error) console.error(`Could not run docker: ${up.error.message}`);
   if (up.status !== 0) process.exit(up.status ?? 1);
   if (hostRepos.length === 0) children.push(spawn("docker", [...compose, "logs", "-f", ...dockerNames], { stdio: "inherit" }));
 }
 
 for (const repo of hostRepos) {
   // Command comes from the versioned manifest (trusted source), so shell: true is safe here
-  children.push(spawn(repo.dev ?? "pnpm dev", { cwd: join(ROOT, repo.path), shell: true, stdio: "inherit" }));
+  const child = spawn(repo.dev ?? "pnpm dev", { cwd: join(ROOT, repo.path), shell: true, stdio: "inherit" });
+  child.on("exit", (code) => {
+    if (!code) return;
+    console.error(`✗ ${repo.name} stopped with exit code ${code}`);
+    process.exitCode = 1;
+  });
+  children.push(child);
 }

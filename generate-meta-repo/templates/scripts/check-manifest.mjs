@@ -4,7 +4,19 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const { repos } = JSON.parse(readFileSync(join(ROOT, "repos.json"), "utf-8"));
+const stop = (message) => {
+  console.error(`✗ Invalid manifest: ${message}`);
+  process.exit(1);
+};
+
+let repos;
+try {
+  ({ repos } = JSON.parse(readFileSync(join(ROOT, "repos.json"), "utf-8")));
+} catch (err) {
+  stop(`repos.json could not be read (${err.message})`);
+}
+if (!Array.isArray(repos)) stop("repos.json needs a 'repos' list");
+if (!existsSync(join(ROOT, ".gitignore"))) stop(".gitignore is missing (subproject code would be committed to the meta-repo)");
 const ignored = new Set(readFileSync(join(ROOT, ".gitignore"), "utf-8").split("\n").map((l) => l.trim()));
 
 const errors = [];
@@ -33,8 +45,9 @@ for (const repo of repos) {
 
   for (const key of ["name", "path", "port"]) {
     if (repo[key] == null) continue;
-    if (seen[key].has(repo[key])) errors.push(`duplicate ${key}: ${repo[key]}`);
-    seen[key].add(repo[key]);
+    const value = String(repo[key]).replace(/\/+$/, ""); // "apps/a/" is "apps/a", and "3000" is 3000
+    if (seen[key].has(value)) errors.push(`duplicate ${key}: ${value}`);
+    seen[key].add(value);
   }
 
   if (repo.path) {

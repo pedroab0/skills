@@ -228,7 +228,7 @@ function getTerminalRows(text) {
 
 // Ensure terminal cursor is restored on exit
 process.on('exit', () => {
-  process.stdout.write('\x1b[?25h');
+  if (process.stdout.isTTY) process.stdout.write('\x1b[?25h');
 });
 process.on('SIGINT', () => {
   process.stdout.write('\x1b[?25h');
@@ -509,7 +509,7 @@ function hasFigmaTokenInText(text) {
     const trimmed = rawLine.replace(/^\uFEFF/, '').trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
     if (
-      /^(?:export\s+|set\s+"?|\$env:|\$\{env:)?(?:FIGMA_ACCESS_TOKEN|FIGMA_TOKEN)\}?[\s="']/i.test(trimmed) ||
+      /^(?:export\s+|set\s+"?|\$env:|\$\{env:)?(?:FIGMA_ACCESS_TOKEN|FIGMA_TOKEN)\}?\s*=\s*["']?[^\s"'#]/i.test(trimmed) ||
       /^\[(?:System\.)?Environment\]::SetEnvironmentVariable\(\s*['"](?:FIGMA_ACCESS_TOKEN|FIGMA_TOKEN)['"]/i.test(trimmed)
     ) {
       return true;

@@ -3,6 +3,12 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execSync, spawnSync } = require('child_process');
+// The installer reads these. A test must not see, or write to, the folders of whoever runs it.
+const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'skills-test-home-'));
+process.env.HOME = process.env.USERPROFILE = testHome;
+for (const name of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'KIRO_HOME', 'OPENCODE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'FIGMA_ACCESS_TOKEN', 'FIGMA_TOKEN']) delete process.env[name];
+process.on('exit', () => fs.rmSync(testHome, { recursive: true, force: true }));
+
 const {
   getAvailableSkills,
   getAgentConfigs,
@@ -35,33 +41,13 @@ assert.strictEqual(
 console.log('  ✓ getAvailableSkills & parseFrontmatterField: discovers skills and robustly parses frontmatter');
 
 // 2. Agent Configs
-const prevClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR;
-const prevCodexHome = process.env.CODEX_HOME;
-const prevOpencodeConfigDir = process.env.OPENCODE_CONFIG_DIR;
-const prevXdgConfigHome = process.env.XDG_CONFIG_HOME;
+const configs = getAgentConfigs('/mock/project');
+process.env.CLAUDE_CONFIG_DIR = '~/.claude-custom';
+const tildeClaudeConfigs = getAgentConfigs('/mock/project');
+process.env.OPENCODE_CONFIG_DIR = '~/.opencode-custom';
+const tildeOpencodeConfigs = getAgentConfigs('/mock/project');
 delete process.env.CLAUDE_CONFIG_DIR;
-delete process.env.CODEX_HOME;
 delete process.env.OPENCODE_CONFIG_DIR;
-delete process.env.XDG_CONFIG_HOME;
-let configs;
-let tildeClaudeConfigs;
-let tildeOpencodeConfigs;
-try {
-  configs = getAgentConfigs('/mock/project');
-  process.env.CLAUDE_CONFIG_DIR = '~/.claude-custom';
-  tildeClaudeConfigs = getAgentConfigs('/mock/project');
-  process.env.OPENCODE_CONFIG_DIR = '~/.opencode-custom';
-  tildeOpencodeConfigs = getAgentConfigs('/mock/project');
-} finally {
-  if (prevClaudeConfigDir !== undefined) process.env.CLAUDE_CONFIG_DIR = prevClaudeConfigDir;
-  else delete process.env.CLAUDE_CONFIG_DIR;
-  if (prevCodexHome !== undefined) process.env.CODEX_HOME = prevCodexHome;
-  else delete process.env.CODEX_HOME;
-  if (prevOpencodeConfigDir !== undefined) process.env.OPENCODE_CONFIG_DIR = prevOpencodeConfigDir;
-  else delete process.env.OPENCODE_CONFIG_DIR;
-  if (prevXdgConfigHome !== undefined) process.env.XDG_CONFIG_HOME = prevXdgConfigHome;
-  else delete process.env.XDG_CONFIG_HOME;
-}
 assert.ok(configs.claude, 'claude config exists');
 assert.strictEqual(configs.claude.name, 'Claude Code');
 assert.ok(configs.claude.globalPath.endsWith(path.join('.claude', 'skills')));
@@ -261,6 +247,13 @@ try {
     Buffer.from('$env:FIGMA_ACCESS_TOKEN="figd_win_token"\r\n', 'utf16le'),
   ]);
   fs.writeFileSync(psProfilePath, utf16Ps);
+  // A line without a value, as in a fresh copy of .env.example, is not a token
+  fs.writeFileSync(path.join(mockCwd, '.env'), 'FIGMA_ACCESS_TOKEN=\nFIGMA_TOKEN="" # fill in\n');
+  assert.strictEqual(checkFigmaToken({ cwd: mockCwd, home: path.join(mockHome, 'empty'), ignoreProcessEnv: true }).found, false);
+  fs.writeFileSync(path.join(mockCwd, '.env'), 'export FIGMA_ACCESS_TOKEN="figd_x"\n');
+  assert.strictEqual(checkFigmaToken({ cwd: mockCwd, home: path.join(mockHome, 'empty'), ignoreProcessEnv: true }).source, '.env');
+  fs.unlinkSync(path.join(mockCwd, '.env'));
+
   const psStatus = checkFigmaToken({ cwd: mockCwd, home: mockHome, ignoreProcessEnv: true });
   assert.strictEqual(psStatus.found, true);
   assert.strictEqual(psStatus.source, 'Microsoft.PowerShell_profile.ps1');
@@ -483,6 +476,7 @@ try {
   // 19. Reinstalling over a previous symlink replaces only the link
   const relinkDest = path.join(tmpDir, 'relink');
   assert.strictEqual(runClone(['--skill', 'all', '--dest', relinkDest, '--symlink']).status, 0);
+  assert.strictEqual(fs.realpathSync(path.join(relinkDest, 'figma-to-code')), fs.realpathSync(cloneSkill), '--symlink must link to the source');
   assert.strictEqual(runClone(['--skill', 'all', '--dest', relinkDest]).status, 0);
   assert.ok(fs.lstatSync(path.join(relinkDest, 'figma-to-code')).isDirectory());
   assert.ok(fs.existsSync(path.join(cloneSkill, 'SKILL.md')));
@@ -515,6 +509,36 @@ try {
   assert.strictEqual(runClone([], { env: { ...sandboxEnv, HOME: defaultsHome, USERPROFILE: defaultsHome } }).status, 0);
   assert.ok(fs.existsSync(path.join(defaultsHome, '.claude', 'skills', 'figma-to-code', 'SKILL.md')));
   assert.deepStrictEqual(fs.readdirSync(defaultsHome), ['.claude'], 'agents that are not detected must be left alone');
+
+  // In a terminal, the menus answer to keys. Each menu that is drawn gets the next key.
+  const keysPreload = path.join(tmpDir, 'keys.js');
+  fs.writeFileSync(
+    keysPreload,
+    `const keys = JSON.parse(process.env.TEST_KEYS), stdin = new (require('stream').PassThrough)(), write = process.stdout.write;
+let raw = false;
+Object.assign(stdin, { isTTY: true, setRawMode: (on) => (raw = on) });
+Object.defineProperty(process, 'stdin', { value: stdin });
+process.stdout.write = function (text, ...rest) {
+  if (String(text).includes(' to navigate')) setImmediate(() => stdin.write(keys.shift()));
+  return write.call(this, text, ...rest);
+};
+process.on('exit', () => console.log(\`raw=\${raw} keys left=\${keys.length}\`));`,
+  );
+  const pressKeys = (project, ...keys) => {
+    const cwd = path.join(tmpDir, project);
+    fs.mkdirSync(cwd);
+    const env = { ...sandboxEnv, TEST_KEYS: JSON.stringify(keys) };
+    const res = spawnSync(process.execPath, ['-r', keysPreload, path.resolve(__dirname, '..', 'bin', 'cli.js')], { cwd, env, encoding: 'utf8', timeout: 20000 });
+    assert.strictEqual(res.status, 0, res.stdout + res.stderr);
+    assert.ok(res.stdout.includes('raw=false keys left=0'), res.stdout);
+    return fs.readdirSync(cwd, { recursive: true }).filter((f) => f.endsWith('SKILL.md'));
+  };
+  const [up, down, enter] = ['\x1b[A', '\x1b[B', '\r'];
+  assert.deepStrictEqual(pressKeys('keys-one', down, 'j', enter, '2', up, enter), [path.join('.claude', 'skills', 'figma-to-code', 'SKILL.md')]);
+  assert.deepStrictEqual(pressKeys('keys-quit', down, 'q'), []);
+  assert.deepStrictEqual(pressKeys('keys-escape', '\x1b'), []);
+  assert.deepStrictEqual(fs.readdirSync(path.join(sandboxHome, '.claude')), []);
+  console.log('  ✓ menus: arrows, letters, numbers and Enter choose; q and Escape install nothing');
 
   // --flag=value works, and presets can be mixed with names
   const inlineDest = path.join(tmpDir, 'inline');
@@ -593,4 +617,4 @@ try {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
 
-console.log('\nResults: 25/25 CLI tests passed.\n');
+console.log('\nResults: all CLI tests passed.\n');

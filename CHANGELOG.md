@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Meta-repo templates (`generate-meta-repo`)**: `bootstrap.mjs` validates the manifest first, and moves existing clones to their pinned `ref`. `check-manifest.mjs` rejects a user or token in HTTPS remotes, and paths or refs that git or the shell could read as something else. Batch Makefile targets now fail when a repository fails. Existing workspaces keep their old copies: re-run `copy_templates.js --force` (it overwrites customized scripts) and update the `Makefile` to get these fixes.
 
 ### Fixed
+- **Workspace scripts (`generate-meta-repo`)**: `bootstrap.mjs` ignored options it did not know, so a mistyped `--dry-run` cloned for real. It now stops, also when a filter matches no repository. `make run` now fails when a service fails, and says when a repository is not cloned or Docker is missing. `check-manifest.mjs` finds the same folder written as `apps/a` and `apps/a/`, and explains a broken `repos.json`.
+- **Token check in the installer**: An empty `FIGMA_ACCESS_TOKEN=` line no longer counts as a token.
 - **Google Antigravity, local install**: `--local` now installs into `.agents/skills`. It used `.gemini/skills`, which Antigravity does not read, so the skills never loaded.
 - **Figma plugin**: Rotated layers had width and height swapped, so a vertical line came out horizontal. Logos with several colors had no color. Icons that the frame clips away had no SVG in the `.zip`. The plugin needs an update in Figma for this.
 - **Figma fetcher (all three copies)**: Groups no longer get the corner radius of their children.
@@ -61,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Workspace CLI installer (`install-cli.mjs`)**: Workspaces no longer remove each other's command from the shell configuration file.
 
 ### Security
+- **Workspace templates (`generate-meta-repo`)**: The Docker Compose example publishes ports only on `127.0.0.1`, because its database password is public. The CI workflow has read-only permissions.
 - **Figma fetcher**: The Figma token is no longer sent to another host on a redirect, and redirects from HTTPS to HTTP are refused.
 - **npm package**: `pack:check` runs before every publish and fails when an untracked file, such as a local `.env`, would be published.
 

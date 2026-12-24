@@ -13,6 +13,12 @@ if (check.status !== 0) process.exit(1);
 const { repos } = JSON.parse(readFileSync(join(ROOT, "repos.json"), "utf-8"));
 
 const args = process.argv.slice(2);
+// A mistyped --dry-run would clone for real, so an unknown option stops here.
+const unknown = args.filter((a) => !/^--(https|dry-run|all|legacy|category=.+|product=.+)$/.test(a));
+if (unknown.length > 0) {
+  console.error(`Unknown option(s): ${unknown.join(" ")}. Use --dry-run, --all, --legacy, --https, --category=<name> or --product=<name>.`);
+  process.exit(1);
+}
 const flag = (name) => args.includes(`--${name}`);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
 const opts = {
@@ -66,9 +72,15 @@ function checkoutRef(ref, target) {
   return gitCheckout(ref, target);
 }
 
+const selected = repos.filter(isSelected);
+if (selected.length === 0 && (opts.category || opts.product)) {
+  console.error(`No repository in repos.json matches ${args.join(" ")}.`);
+  process.exit(1);
+}
+
 const summary = { cloned: [], updated: [], skipped: [], failed: [] };
 
-for (const repo of repos.filter(isSelected)) {
+for (const repo of selected) {
   const target = join(ROOT, repo.path);
 
   if (!repo.remote) {

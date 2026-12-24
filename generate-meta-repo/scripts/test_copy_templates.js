@@ -191,7 +191,6 @@ try {
     unknownErr = err.stderr ? err.stderr.toString() : '';
   }
   assert.ok(unknownErr.includes('Unknown service(s): nonexistent-svc'));
-  console.log('  ✓ run.mjs: lists runnable services dynamically and rejects unknown service names');
 
   // 7. check-manifest.mjs + bootstrap.mjs: values that would reach git, the shell or CI logs
   const script = (dir, name, args = [], env = {}) =>
@@ -233,7 +232,52 @@ try {
   assert.strictEqual(script(unsafeDir, 'check-manifest.mjs').status, 0);
   console.log('  ✓ check-manifest.mjs & bootstrap.mjs: reject credentials, options and unsafe paths before running git');
 
-  // 7b. check-manifest.mjs: the files that repeat the manifest, each compared only when it exists
+  // 7a. Mistakes that would otherwise pass in silence
+  writeManifest(unsafeDir, [{ name: 'api', path: 'apps/api', category: 'backend', remote: null }]);
+  for (const [args, message] of [[['--dryrun'], /Unknown option\(s\): --dryrun/], [['--category', 'iac'], /Unknown option/], [['--category=iac'], /No repository in repos\.json matches/]]) {
+    const res = script(unsafeDir, 'bootstrap.mjs', args);
+    assert.ok(res.status === 1 && message.test(res.stderr) && !res.stdout, `${args}: ${res.stdout}${res.stderr}`);
+  }
+  const service = (name, extra) => ({ name, path: `apps/${name}`, category: 'backend', run: 'host', port: 3000, ...extra });
+  writeManifest(unsafeDir, [service('api'), service('web', { path: 'apps/api/', port: '3000' })]);
+  assert.match(script(unsafeDir, 'check-manifest.mjs').stderr, /duplicate path: apps\/api\n.*duplicate port: 3000/);
+  for (const [content, message] of [['{', /repos\.json could not be read/], ['{}', /needs a 'repos' list/]]) {
+    fs.writeFileSync(path.join(unsafeDir, 'repos.json'), content);
+    const res = script(unsafeDir, 'check-manifest.mjs');
+    assert.ok(res.status === 1 && message.test(res.stderr) && !res.stderr.includes('    at '), res.stderr);
+  }
+  console.log('  ✓ bootstrap.mjs & check-manifest.mjs: stop at unknown options, empty filters, repeated folders and broken manifests');
+
+  // 7b. run.mjs: starts what was asked for, and its exit code says whether it worked
+  const runDir = newWorkspace('ws-run');
+  const say = (text, code = 0) => `node -e "console.log('${text} in ' + path.basename(process.cwd())); process.exit(${code})"`;
+  writeManifest(runDir, [
+    service('web', { dev: say('WEB') }), service('broken', { port: 3001, dev: say('BROKEN', 7) }), service('later', { port: 3002 }),
+    service('api', { port: 4001, run: 'docker' }),
+  ]);
+  for (const folder of ['web', 'broken']) fs.mkdirSync(path.join(runDir, 'apps', folder), { recursive: true });
+  const web = script(runDir, 'run.mjs', ['web']);
+  assert.ok(web.status === 0 && web.stdout.includes('WEB in web') && !web.stdout.includes('BROKEN'), web.stdout + web.stderr);
+  const broken = script(runDir, 'run.mjs', ['web', 'broken']);
+  assert.ok(broken.status === 1 && broken.stdout.includes('WEB in web') && broken.stderr.includes('broken stopped with exit code 7'), broken.stdout + broken.stderr);
+  const later = script(runDir, 'run.mjs', ['web', 'later']);
+  assert.ok(later.status === 1 && later.stderr.includes("Not cloned yet: apps/later. Run 'make bootstrap' first.") && !later.stdout, later.stderr);
+  const noDocker = script(runDir, 'run.mjs', ['api'], { PATH: '', Path: '' });
+  assert.ok(noDocker.status === 1 && noDocker.stderr.includes('Could not run docker'), noDocker.stderr);
+  if (process.platform !== 'win32') {
+    const bin = path.join(runDir, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'docker'), '#!/bin/sh\nshift 3\necho "docker $*"\nexit ${FAKE_DOCKER_EXIT:-0}\n', { mode: 0o755 });
+    const PATH = `${bin}${path.delimiter}${process.env.PATH}`;
+    assert.strictEqual(script(runDir, 'run.mjs', ['api'], { PATH, BUILD: '1' }).stdout, 'docker up -d --wait --build api\ndocker logs -f api\n');
+    const both = script(runDir, 'run.mjs', ['api', 'web'], { PATH }).stdout;
+    assert.strictEqual(both, 'docker up -d --wait api\nWEB in web\n');
+    const failed = script(runDir, 'run.mjs', ['api', 'web'], { PATH, FAKE_DOCKER_EXIT: '3' });
+    assert.ok(failed.status === 3 && !failed.stdout.includes('WEB'), 'the app must not start without its containers');
+  }
+  console.log('  ✓ run.mjs: lists services, starts containers before host services, and reports every failure');
+
+  // 7c. check-manifest.mjs: the files that repeat the manifest, each compared only when it exists
   const drift = (files) => {
     for (const [file, content] of Object.entries(files)) fs.writeFileSync(path.join(wsDir, file), content);
     const res = script(wsDir, 'check-manifest.mjs');
@@ -550,7 +594,7 @@ try {
     console.log('  ✓ copy_templates.js: writes, merges and refreshes the files that repeat repos.json without losing text');
   }
 
-  console.log('\nResults: 12/12 generate-meta-repo tests passed.\n');
+  console.log('\nResults: all generate-meta-repo tests passed.\n');
 } finally {
   fs.rmSync(tmpBase, { recursive: true, force: true });
 }
