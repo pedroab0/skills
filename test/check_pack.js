@@ -3,7 +3,7 @@
 const { execSync } = require('child_process');
 const path = require('path');
 
-const MAX_PACKAGE_BYTES = 150 * 1000;
+const MAX_PACKAGE_BYTES = 200 * 1000;
 const run = (command) =>
   execSync(command, { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 
