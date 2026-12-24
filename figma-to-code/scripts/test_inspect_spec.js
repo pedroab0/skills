@@ -193,6 +193,22 @@ try {
       assert.ok(execFileSync(process.execPath, [cli, file], { encoding: 'utf8' }).includes('FRAME Product Card'));
     }
   });
+  test('CLI: repeated cards show their icon only when the drawing differs', () => {
+    const svg = (d, id) => `<svg viewBox="0 0 24 24"><g clip-path="url(#${id})"><path d="${d}" stroke="#00856F"/></g><defs><clipPath id="${id}"/></defs></svg>`;
+    const drawings = { icon: svg('M17.091 8.18182L10 15', 'a'), 'icon-2': svg('M17.091 8.18188L10 15', 'b'), 'icon-3': svg('M0 0H24', 'c') };
+    fs.mkdirSync(path.join(specs, 'cards.svgs'));
+    const names = [...Object.keys(drawings), 'icon-gone'];
+    for (const [name, content] of Object.entries(drawings)) fs.writeFileSync(path.join(specs, 'cards.svgs', `${name}.svg`), content);
+    const cards = names.map((name) => ({ name: 'Card', type: 'FRAME', children: [{ name: 'Icon', type: 'VECTOR', svg: `cards.svgs/${name}.svg` }, text(`Card ${name}`)] }));
+    fs.writeFileSync(path.join(specs, 'cards.json'), JSON.stringify({ name: 'Cards', type: 'FRAME', layoutMode: 'VERTICAL', children: cards }));
+    const out = execFileSync(process.execPath, [cli, 'cards'], { cwd: tmpDir, encoding: 'utf8' });
+    assert.match(out, /VECTOR Icon \| svg icon\n/);
+    assert.deepStrictEqual(out.split('\n').filter((l) => l.includes('same as above')).map((l) => l.trim()), [
+      '= same as above, differs: "Card icon-2"',
+      '= same as above, differs: VECTOR Icon svg icon-3; "Card icon-3"',
+      '= same as above, differs: VECTOR Icon no svg; "Card icon-gone"',
+    ]);
+  });
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

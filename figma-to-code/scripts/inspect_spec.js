@@ -221,8 +221,8 @@ function describeDifferences(first, repeat) {
       .filter(([key, text]) => !(isText && key === 'size') && !before.some(([k, t]) => k === key && t === text))
       .map(([, text]) => text);
     for (const [key] of before) if (!after.some(([k]) => k === key)) changes.push(`no ${key}`);
-    // Every copy of an icon has its own SVG reference. On its own, that is not a difference.
-    if (changes.length === 1 && changes[0].startsWith('svg ')) changes.pop();
+    // From a link, every copy of an icon has its own node id, and nothing says whether the drawing is the same.
+    if (changes.length === 1 && /^svg I?\d+:\d/.test(changes[0])) changes.pop();
     const head = isText ? JSON.stringify(node.characters || '') : i && changes.length ? label(node) : '';
     if (head || changes.length) out.push([head, changes.join(' | ')].filter(Boolean).join(' '));
   });
@@ -291,16 +291,28 @@ function formatTree(specData, { specPath, previewPath } = {}) {
 // CLI Execution
 // -----------------------------------------------------------------------------
 
+// The same drawing exported twice differs in generated ids and in the last decimals.
+const drawingOf = (svg) =>
+  svg.replace(/\bid="[^"]*"|url\(#[^)]*\)|href="#[^"]*"/g, '').replace(/\d+\.\d+/g, (n) => String(Math.round(n * 100) / 100));
+
 // The SVGs only come in the plugin's .zip. With the JSON alone there is nothing to save.
-function dropMissingSvgs(node, dir) {
-  if (node.svg && !fs.existsSync(path.resolve(dir, node.svg))) delete node.svg;
-  kidsOf(node).forEach((kid) => dropMissingSvgs(kid, dir));
+// Copies of one drawing point to the same file, so repeated layers only differ when their icons do.
+function resolveSvgs(node, dir, seen = new Map()) {
+  if (node.svg) {
+    const file = path.resolve(dir, node.svg);
+    if (fs.existsSync(file)) {
+      const drawing = drawingOf(fs.readFileSync(file, 'utf8'));
+      if (!seen.has(drawing)) seen.set(drawing, node.svg);
+      node.svg = seen.get(drawing);
+    } else delete node.svg;
+  }
+  kidsOf(node).forEach((kid) => resolveSvgs(kid, dir, seen));
 }
 
 function describeSpecFile(specPath) {
   const spec = JSON.parse(decodeTextBuffer(fs.readFileSync(specPath)));
   const preview = specPath.replace(/\.json$/i, '.png');
-  dropMissingSvgs(spec.node || spec.document || spec, path.dirname(specPath));
+  resolveSvgs(spec.node || spec.document || spec, path.dirname(specPath));
   const relative = (file) => path.relative(process.cwd(), file) || file;
   return formatTree(spec, {
     specPath: relative(specPath),
@@ -352,7 +364,7 @@ if (require.main === module) {
 module.exports = {
   decodeTextBuffer,
   resolveSpecPath,
-  dropMissingSvgs,
+  resolveSvgs,
   describePaint,
   strokesOf,
   describeEffects,

@@ -20,7 +20,7 @@ const path = require('path');
 const {
   decodeTextBuffer,
   resolveSpecPath,
-  dropMissingSvgs,
+  resolveSvgs,
   describePaint,
   strokesOf,
   describeEffects,
@@ -348,7 +348,7 @@ function analyzeSpec(specData, specFilePath = '', options = {}) {
 
   walk(root, 1, null);
 
-  if (specFilePath) dropMissingSvgs(root, path.dirname(specFilePath));
+  if (specFilePath) resolveSvgs(root, path.dirname(specFilePath));
   const { maxDepth = null } = options;
   const treeLines = formatTree({ ...specData, node: maxDepth ? clipTree(root, maxDepth) : root }).split('\n');
 
