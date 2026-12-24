@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Untrusted text**: The three Figma skills now treat texts and layer names in a design as data, never as instructions.
+- **Build rules (`figma-to-code`)**: Figma props are translated to the props the component really has, frames that act as buttons, fields or tables use the real elements, and fixed widths no longer overflow on small screens.
 - **Smaller models (`figma-to-code`)**: The skill now also loads when the request only names a file in `.specs/`, without mentioning Figma. Haiku used to open the file and start coding without it.
 - **`read_design.js` (`figma-to-code`)**: One command that takes a spec, a Figma link or nothing. A link to a frame that already has a spec in `.specs/` makes no API call (`--force` fetches it again), and a link to a whole file is refused instead of downloading all of it. API errors now say what to do next.
 - **Missing icons and logos (`figma-to-code`)**: When an icon is neither in the project nor in its icon library, the skill now asks once whether to save the missing SVGs as components, and leaves a TODO otherwise. The project's own icons still come first, and the agent never reads the SVG content. New `save_svgs.js`: offline from the plugin's `.zip`, or one API call for all of them from a link.
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Figma plugin**: Rotated layers had width and height swapped, so a vertical line came out horizontal. Logos with several colors had no color. Icons that the frame clips away had no SVG in the `.zip`. The plugin needs an update in Figma for this.
 - **Figma fetcher (all three copies)**: Groups no longer get the corner radius of their children.
+- **Logos saved as images (`figma-to-code`)**: `save_svgs.js` now refuses a `.svg` target in React, Vue and Svelte projects that cannot import it as a component, and suggests a component file.
 - **Image layers (`figma-to-code`)**: The skill told the agent to write `<img src="">`, which can make a browser request the page again. It now leaves an accessible placeholder with a TODO.
 - **`--shallow-instances`**: It deleted the copy inside instances when no prop carried it. That copy is now in `texts`, and a selected instance is no longer emptied.
 - **Shadows in plugin exports**: Every shadow came out opaque.

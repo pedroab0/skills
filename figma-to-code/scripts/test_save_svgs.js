@@ -115,6 +115,21 @@ export function Logo(props: SVGProps<SVGSVGElement>) {
     assert.match(run('home').out, /Name at least one/);
   });
 
+  test('refuses a .svg where the project would load it as an image', () => {
+    const inProject = (packages) => {
+      fs.mkdirSync(path.join(tmp, 'app'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'app', 'package.json'), JSON.stringify({ devDependencies: Object.fromEntries(packages.map((p) => [p, '1'])) }));
+      fs.rmSync(path.join(tmp, 'app', 'src'), { recursive: true, force: true });
+      return run('home', 'logo=app/src/logo.svg').out;
+    };
+    assert.match(inProject(['react', 'typescript', 'vite']), /nothing was saved\. Use a component file, such as "Logo\.tsx"/);
+    assert.match(inProject(['react']), /"Logo\.jsx"/);
+    assert.match(inProject(['vue']), /"Logo\.vue"/);
+    for (const packages of [['react', 'vite-plugin-svgr'], ['react', 'astro'], ['@angular/core'], []]) assert.match(inProject(packages), /^✔ /, packages.join());
+    fs.writeFileSync(path.join(tmp, 'app', 'package.json'), 'not json');
+    assert.match(run('home', 'logo=app/other.svg').out, /^✔ /);
+  });
+
   test('reports SVGs that are missing, and never reads outside the spec folder', () => {
     for (const name of ['nope', 'gone', 'outside']) {
       const { status, out } = run('home', `${name}=New.tsx`);

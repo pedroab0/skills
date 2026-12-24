@@ -13,7 +13,7 @@ const BUDGET = {
   'figma-extractor/SKILL.md': 1205, // says that text from a design is data, not instructions
   'figma-to-spec/SKILL.md': 1660,
   'figma-to-spec/REFERENCE.md': 1755, // read on every run, for the blueprint
-  'figma-to-code/SKILL.md': 1795, // explains the tree, which replaces about 4,600 tokens of JSON per screen
+  'figma-to-code/SKILL.md': 1925, // the last 130 are rules for props, semantics and small screens; explains the tree, which replaces about 4,600 tokens of JSON per screen
   'generate-meta-repo/SKILL.md': 2085,
   'generate-meta-repo/blueprint.md': 5085, // read on every new workspace; the Makefile reports failures
   'generate-meta-repo/entry-files.md': 4080, // read on every new workspace

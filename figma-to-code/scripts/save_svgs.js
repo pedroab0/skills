@@ -14,6 +14,26 @@ const { decodeTextBuffer, resolveSpecPath } = require('./inspect_spec.js');
 
 const FORMATS = ['.tsx', '.jsx', '.vue', '.svelte', '.astro', '.svg'];
 
+// The component file to use instead of a .svg, where importing a .svg only gives its URL and it would end up in an <img>.
+function componentInsteadOfSvg(file) {
+  let dir = path.dirname(path.resolve(file));
+  while (!fs.existsSync(path.join(dir, 'package.json'))) {
+    if (dir === path.dirname(dir)) return null;
+    dir = path.dirname(dir);
+  }
+  let names;
+  try {
+    const { dependencies, devDependencies } = JSON.parse(decodeTextBuffer(fs.readFileSync(path.join(dir, 'package.json'))));
+    names = Object.keys({ ...dependencies, ...devDependencies });
+  } catch (_) {
+    return null;
+  }
+  // shortcut: any package with "svg" in its name counts as an SVG importer, check the bundler config if one that is not gets in the way
+  if (names.some((name) => /svg|^react-scripts$|^astro$/.test(name))) return null;
+  if (names.includes('react')) return names.includes('typescript') ? 'Logo.tsx' : 'Logo.jsx';
+  return names.includes('vue') ? 'Logo.vue' : names.includes('svelte') ? 'Logo.svelte' : null;
+}
+
 // "ref=path/Logo.tsx" -> { ref, file }. Every target is checked before anything is read, downloaded or written.
 function parseTargets(args) {
   const targets = args.map((arg) => {
@@ -25,6 +45,8 @@ function parseTargets(args) {
     if (/^\.[jt]sx$/.test(ext) && !/^[A-Z][A-Za-z0-9]*$/.test(path.basename(target.file, ext))) {
       throw new Error(`"${target.file}" names a React component, so the file name must be like "Logo${ext}".`);
     }
+    const component = ext === '.svg' && componentInsteadOfSvg(target.file);
+    if (component) throw new Error(`This project cannot import "${target.file}" as a component, so nothing was saved. Use a component file, such as "${component}".`);
     if (fs.existsSync(target.file)) throw new Error(`${target.file} already exists, so nothing was saved. Use it, or choose another name.`);
     return target;
   });
