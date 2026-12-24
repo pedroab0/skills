@@ -57,46 +57,129 @@ function normalizeComponentProps(componentProperties) {
   return Object.keys(props).length > 0 ? props : undefined;
 }
 
-function simplifyFills(fills) {
-  if (!Array.isArray(fills) || fills.length === 0) return undefined;
-  const result = [];
-  for (const fill of fills) {
-    if (!fill || typeof fill !== 'object' || fill.visible === false) continue;
-    if (fill.type === 'SOLID' && fill.color) {
-      const color = formatRgba(fill.color, fill.opacity);
-      if (color) {
-        result.push({
-          type: 'SOLID',
-          color: color,
-        });
-      }
-    } else if (fill.type === 'IMAGE') {
-      result.push({ type: 'IMAGE', scaleMode: fill.scaleMode });
-    } else if (fill.type && typeof fill.type === 'string' && fill.type.startsWith('GRADIENT_')) {
-      result.push({ type: fill.type });
+const round3 = (v) => Math.round(v * 1000) / 1000;
+
+// Names of the variables and styles used by the selection, by ID. Figma only gives them asynchronously, so they are loaded first.
+let tokenNames = new Map();
+
+const isStyleId = (id) => typeof id === 'string' && id !== '';
+const TEXT_SEGMENT_FIELDS = ['fontName', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'textCase', 'textDecoration', 'fills', 'fillStyleId', 'textStyleId', 'hyperlink'];
+
+function getTextSegments(node) {
+  try {
+    return node.getStyledTextSegments(TEXT_SEGMENT_FIELDS);
+  } catch (_) {
+    return [];
+  }
+}
+
+async function loadTokenNames(root) {
+  const variables = new Set();
+  const styles = new Set();
+  const collect = (source) => {
+    for (const key of ['fillStyleId', 'strokeStyleId', 'effectStyleId', 'textStyleId']) {
+      if (isStyleId(safeGet(source, key))) styles.add(safeGet(source, key));
     }
+    const bound = JSON.stringify(['boundVariables', 'fills', 'strokes'].map((key) => safeGet(source, key)));
+    for (const id of bound.match(/VariableID:[^"]+/g) || []) variables.add(id);
+  };
+  const walk = (node) => {
+    collect(node);
+    if (safeGet(node, 'type') === 'TEXT') getTextSegments(node).forEach(collect);
+    getVisibleChildren(node).forEach(walk);
+  };
+  walk(root);
+
+  const names = new Map();
+  const load = async (id, request) => {
+    try {
+      const found = await request(id);
+      if (found && found.name) names.set(id, found.name);
+    } catch (_) {} // Without the name, the layer still has its value.
+  };
+  await Promise.all([
+    ...Array.from(variables, (id) => load(id, (v) => figma.variables.getVariableByIdAsync(v))),
+    ...Array.from(styles, (id) => load(id, (v) => figma.getStyleByIdAsync(v))),
+  ]);
+  return names;
+}
+
+const boundToken = (source, field) => {
+  const alias = safeGet(safeGet(source, 'boundVariables'), field);
+  return alias ? tokenNames.get(alias.id) : undefined;
+};
+
+// One token for the four sides, or one name (or number) per side when they differ.
+function sidesToken(node, fields) {
+  const tokens = fields.map((field) => boundToken(node, field));
+  if (!tokens.some(Boolean)) return undefined;
+  if (tokens.every((t) => t === tokens[0])) return tokens[0];
+  return tokens.map((t, i) => t || round3(safeGet(node, fields[i], 0))).join(' ');
+}
+
+// Figma stores where the layer falls in the gradient. The REST API gives the inverse: start, end and width handles in the layer.
+function gradientHandles(paint) {
+  const t = safeGet(paint, 'gradientTransform');
+  if (!Array.isArray(t)) return undefined;
+  const [[a, b, c], [d, e, f]] = t;
+  const det = a * e - b * d;
+  if (!det) return undefined;
+  const at = (x, y) => [round3((e * (x - c) - b * (y - f)) / det), round3((a * (y - f) - d * (x - c)) / det)];
+  return paint.type === 'GRADIENT_LINEAR' ? [at(0, 0.5), at(1, 0.5), at(0, 1)] : [at(0.5, 0.5), at(1, 0.5), at(0.5, 1)];
+}
+
+function simplifyFills(fills, styleId) {
+  if (!Array.isArray(fills) || fills.length === 0) return undefined;
+  const visible = fills.filter((f) => f && typeof f === 'object' && f.visible !== false);
+  const result = [];
+  for (const fill of visible) {
+    const paint = { type: fill.type };
+    if (fill.type === 'SOLID') {
+      paint.color = formatRgba(fill.color, fill.opacity);
+      if (!paint.color) continue;
+    } else if (fill.type === 'IMAGE') {
+      paint.scaleMode = fill.scaleMode;
+      if (typeof fill.opacity === 'number' && fill.opacity < 0.999) paint.opacity = round3(fill.opacity);
+    } else if (typeof fill.type === 'string' && fill.type.startsWith('GRADIENT_')) {
+      const opacity = typeof fill.opacity === 'number' ? fill.opacity : 1;
+      const handles = gradientHandles(fill);
+      if (handles) paint.handles = handles;
+      paint.stops = (fill.gradientStops || []).map((stop) => {
+        const out = { position: round3(stop.position), color: formatRgba(stop.color, stop.color.a * opacity) };
+        const token = boundToken(stop, 'color');
+        if (token) out.token = token;
+        return out;
+      });
+    } else {
+      continue;
+    }
+    const token = boundToken(fill, 'color') || (visible.length === 1 ? tokenNames.get(styleId) : undefined);
+    if (token) paint.token = token;
+    result.push(paint);
   }
   return result.length > 0 ? result : undefined;
 }
 
-function simplifyStrokes(strokes, strokeWeight, strokeAlign) {
-  if (!Array.isArray(strokes) || strokes.length === 0) return undefined;
-  const result = [];
-  for (const stroke of strokes) {
-    if (!stroke || typeof stroke !== 'object' || stroke.visible === false) continue;
-    if (stroke.type === 'SOLID' && stroke.color) {
-      const color = formatRgba(stroke.color, stroke.opacity);
-      if (color) {
-        result.push({
-          type: 'SOLID',
-          color: color,
-          weight: typeof strokeWeight === 'number' ? strokeWeight : undefined,
-          align: typeof strokeAlign === 'string' ? strokeAlign : undefined,
-        });
-      }
-    }
-  }
-  return result.length > 0 ? result : undefined;
+function simplifyStrokes(node) {
+  const paints = simplifyFills(safeGet(node, 'strokes'), safeGet(node, 'strokeStyleId'));
+  if (!paints) return undefined;
+  const sides = ['strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'];
+  const weights = sides.map((side) => safeGet(node, side));
+  const border = {};
+  if (weights.every((w) => typeof w === 'number') && weights.some((w) => w !== weights[0])) border.weights = weights;
+  else if (typeof safeGet(node, 'strokeWeight') === 'number') border.weight = node.strokeWeight;
+  const weightToken = boundToken(node, 'strokeWeight') || sidesToken(node, sides);
+  if (weightToken) border.weightToken = weightToken;
+  if (typeof safeGet(node, 'strokeAlign') === 'string') border.align = node.strokeAlign;
+  if (safeGet(node, 'dashPattern', []).length > 0) border.dashed = true;
+  return paints.map((paint) => Object.assign({}, paint, border));
+}
+
+// The color of a vector: its fill or, for an outline icon, its stroke.
+function solidPaint(node) {
+  const paints = simplifyFills(safeGet(node, 'fills'), safeGet(node, 'fillStyleId')) || [];
+  const strokes = simplifyFills(safeGet(node, 'strokes'), safeGet(node, 'strokeStyleId')) || [];
+  return paints.find((p) => p.type === 'SOLID') || strokes.find((p) => p.type === 'SOLID') || null;
 }
 
 // Safely access properties on any Figma node, avoiding exceptions on Groups, Mixed symbols, etc.
@@ -224,7 +307,7 @@ function analyzeVectorSubtree(node, maxNodes = 600) {
   let vectorPrimitiveCount = 0;
   let shapeCount = 0;
   let plainRectCount = 0;
-  let primarySolidColor = null;
+  let primaryPaint = null;
 
   const rootType = safeGet(node, 'type', '');
   const hasSvgExport = hasSvgExportSetting(node);
@@ -234,10 +317,10 @@ function analyzeVectorSubtree(node, maxNodes = 600) {
     const rootLm = safeGet(node, 'layoutMode');
     if (rootLm && rootLm !== 'NONE') {
       const ownFills = simplifyFills(safeGet(node, 'fills'));
-      const ownStrokes = simplifyStrokes(safeGet(node, 'strokes'), safeGet(node, 'strokeWeight'), safeGet(node, 'strokeAlign'));
+      const ownStrokes = simplifyStrokes(node);
       const ownCr = safeGet(node, 'cornerRadius');
       if (ownFills || ownStrokes || (typeof ownCr === 'number' && ownCr > 0)) {
-        return { isPure: false, primarySolidColor: null };
+        return { isPure: false, primaryPaint: null };
       }
     }
   }
@@ -249,18 +332,7 @@ function analyzeVectorSubtree(node, maxNodes = 600) {
     if (!isRoot && (t === 'INSTANCE' || t === 'COMPONENT' || t === 'COMPONENT_SET')) return false;
     if (nodeHasImageFill(curr)) return false;
 
-    if (!primarySolidColor) {
-      const fills = simplifyFills(safeGet(curr, 'fills'));
-      const solidFill = fills && fills.find((f) => f.type === 'SOLID' && f.color);
-      if (solidFill) {
-        primarySolidColor = solidFill.color;
-      } else {
-        const strokes = simplifyStrokes(safeGet(curr, 'strokes'), safeGet(curr, 'strokeWeight'), safeGet(curr, 'strokeAlign'));
-        if (strokes && strokes[0] && strokes[0].color) {
-          primarySolidColor = strokes[0].color;
-        }
-      }
-    }
+    if (!primaryPaint) primaryPaint = solidPaint(curr);
 
     if (VECTOR_PRIMITIVE_TYPES.has(t)) {
       vectorPrimitiveCount++;
@@ -313,9 +385,9 @@ function analyzeVectorSubtree(node, maxNodes = 600) {
       !nodeHasImageFill(node) &&
       subtreeHasNoInstances(node)
     ) {
-      return { isPure: true, primarySolidColor };
+      return { isPure: true, primaryPaint };
     }
-    return { isPure: false, primarySolidColor: null };
+    return { isPure: false, primaryPaint: null };
   }
 
   const w = safeGet(node, 'width', 9999);
@@ -336,7 +408,7 @@ function analyzeVectorSubtree(node, maxNodes = 600) {
     hasSvgExport;
 
   const isPure = hasEnoughPrimitives && rectGuardOk;
-  return { isPure, primarySolidColor };
+  return { isPure, primaryPaint };
 }
 
 // Detects masked image groups (e.g., Mask group with photo + mask shape and zero UI text/components)
@@ -381,6 +453,9 @@ function analyzeMaskedImageSubtree(node) {
 }
 
 function assignCleanCornerRadius(node, pruned) {
+  const corners = ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'];
+  const token = boundToken(node, 'cornerRadius') || sidesToken(node, corners);
+  if (token) pruned.cornerRadiusToken = token;
   const cornerRadius = safeGet(node, 'cornerRadius');
   if (typeof cornerRadius === 'number' && cornerRadius > 0) {
     pruned.cornerRadius = Math.round(cornerRadius * 100) / 100;
@@ -401,6 +476,36 @@ function assignCleanCornerRadius(node, pruned) {
       pruned.cornerRadii = [r0, r1, r2, r3];
     }
   }
+}
+
+// Takes a text layer's properties or one of its styled segments.
+function simplifyTextStyle(source) {
+  const typo = {};
+  const { fontName, fontSize, lineHeight, letterSpacing } = source;
+  if (fontName && fontName.family) typo.fontFamily = fontName.family;
+  if (fontName && fontName.style) typo.fontStyle = fontName.style;
+
+  const weight = resolveFontWeight(source.fontWeight, typo.fontStyle);
+  if (weight) typo.fontWeight = weight;
+  if (typeof fontSize === 'number') typo.fontSize = Math.round(fontSize * 100) / 100;
+
+  // Both can be a percentage of the font size.
+  const inPixels = (v) => (v.unit === 'PERCENT' ? (typeof fontSize === 'number' ? (fontSize * v.value) / 100 : 0) : v.value);
+  if (lineHeight && typeof lineHeight.value === 'number') {
+    const px = Math.round(inPixels(lineHeight));
+    if (px > 0) typo.lineHeightPx = px;
+  }
+  if (letterSpacing && typeof letterSpacing.value === 'number') {
+    const px = inPixels(letterSpacing);
+    if (Math.abs(px) > 0.01) typo.letterSpacing = Number(px.toFixed(2));
+  }
+
+  if (source.textCase && source.textCase !== 'ORIGINAL') typo.textCase = source.textCase;
+  if (source.textDecoration && source.textDecoration !== 'NONE') typo.textDecoration = source.textDecoration;
+  if (source.hyperlink && source.hyperlink.type === 'URL') typo.link = source.hyperlink.value;
+  const token = tokenNames.get(source.textStyleId);
+  if (token) typo.token = token;
+  return typo;
 }
 
 // Vector layers of the last export, as { node, file }. Their SVGs are only rendered when the user asks for the .zip.
@@ -459,21 +564,19 @@ async function serializeNode(node, depth = 0, parent = null, svgs = null) {
       bounds.y = Math.round(box.y - parentBox.y);
     }
 
+    const opacity = safeGet(node, 'opacity');
+    const layerOpacity = typeof opacity === 'number' && opacity < 0.999 ? Number(opacity.toFixed(2)) : undefined;
+
     // 1. Leaf Vector Primitives (VECTOR, BOOLEAN_OPERATION, STAR, LINE, POLYGON) — never dump sub-paths
     if (VECTOR_PRIMITIVE_TYPES.has(nodeType)) {
       const vecNode = { name: cleanName, type: 'VECTOR' };
       if (isAbsolute) vecNode.layoutPositioning = 'ABSOLUTE';
       if (bounds) vecNode.bounds = bounds;
-      const fills = simplifyFills(safeGet(node, 'fills'));
-      const solidFill = fills && fills.find((f) => f.type === 'SOLID' && f.color);
-      if (solidFill) {
-        vecNode.fills = [{ type: 'SOLID', color: solidFill.color }];
-      } else {
-        const strokes = simplifyStrokes(safeGet(node, 'strokes'), safeGet(node, 'strokeWeight'), safeGet(node, 'strokeAlign'));
-        if (strokes && strokes[0] && strokes[0].color) {
-          vecNode.fills = [{ type: 'SOLID', color: strokes[0].color }];
-        }
-      }
+      if (layerOpacity !== undefined) vecNode.opacity = layerOpacity;
+      const fills = simplifyFills(safeGet(node, 'fills'), safeGet(node, 'fillStyleId'));
+      if (fills) vecNode.fills = fills;
+      const strokes = simplifyStrokes(node);
+      if (strokes) vecNode.strokes = strokes;
       if (svgs) vecNode.svg = registerSvg(node, vecNode, svgs);
       return vecNode;
     }
@@ -486,6 +589,7 @@ async function serializeNode(node, depth = 0, parent = null, svgs = null) {
     if (safeGet(node, 'visible') === false) pruned.visible = false;
     if (isAbsolute) pruned.layoutPositioning = 'ABSOLUTE';
     if (bounds) pruned.bounds = bounds;
+    if (layerOpacity !== undefined) pruned.opacity = layerOpacity;
 
     // Component Instances & Variants (compatible with dynamic-page getMainComponentAsync)
     if (nodeType === 'INSTANCE') {
@@ -540,11 +644,11 @@ async function serializeNode(node, depth = 0, parent = null, svgs = null) {
         } else {
           assignCleanCornerRadius(node, pruned);
         }
-        const ownFills = simplifyFills(safeGet(node, 'fills'));
+        const ownFills = simplifyFills(safeGet(node, 'fills'), safeGet(node, 'fillStyleId'));
         if (ownFills) {
           pruned.fills = ownFills;
-        } else if (vecCheck.primarySolidColor) {
-          pruned.fills = [{ type: 'SOLID', color: vecCheck.primarySolidColor }];
+        } else if (vecCheck.primaryPaint) {
+          pruned.fills = [vecCheck.primaryPaint];
         }
         if (svgs) pruned.svg = registerSvg(node, pruned, svgs);
         return pruned;
@@ -573,6 +677,8 @@ async function serializeNode(node, depth = 0, parent = null, svgs = null) {
       const itemSpacing = safeGet(node, 'itemSpacing');
       if (typeof itemSpacing === 'number' && itemSpacing !== 0) {
         pruned.itemSpacing = Math.round(itemSpacing * 100) / 100;
+        const spacingToken = boundToken(node, 'itemSpacing');
+        if (spacingToken) pruned.itemSpacingToken = spacingToken;
       }
 
       const pTop = safeGet(node, 'paddingTop');
@@ -585,10 +691,24 @@ async function serializeNode(node, depth = 0, parent = null, svgs = null) {
       const left = typeof pLeft === 'number' ? pLeft : 0;
       if (top > 0 || right > 0 || bottom > 0 || left > 0) {
         pruned.padding = { top, right, bottom, left };
+        const paddingToken = sidesToken(node, ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft']);
+        if (paddingToken) pruned.paddingToken = paddingToken;
       }
 
       const layoutWrap = safeGet(node, 'layoutWrap');
-      if (layoutWrap && layoutWrap !== 'NO_WRAP') pruned.layoutWrap = layoutWrap;
+      if (layoutWrap && layoutWrap !== 'NO_WRAP') {
+        pruned.layoutWrap = layoutWrap;
+        const rowGap = safeGet(node, 'counterAxisSpacing');
+        if (typeof rowGap === 'number' && rowGap !== 0) pruned.counterAxisSpacing = round3(rowGap);
+      }
+    }
+
+    for (const key of ['layoutSizingHorizontal', 'layoutSizingVertical']) {
+      const sizing = safeGet(node, key);
+      if (sizing === 'FILL' || sizing === 'HUG') pruned[key] = sizing;
+    }
+    for (const key of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight']) {
+      if (safeGet(node, key)) pruned[key] = safeGet(node, key);
     }
 
     const layoutGrow = safeGet(node, 'layoutGrow');
@@ -602,23 +722,14 @@ async function serializeNode(node, depth = 0, parent = null, svgs = null) {
     }
 
     // Styling: Fills & Strokes
-    const fills = simplifyFills(safeGet(node, 'fills'));
+    const fills = simplifyFills(safeGet(node, 'fills'), safeGet(node, 'fillStyleId'));
     if (fills) pruned.fills = fills;
 
-    const strokes = simplifyStrokes(
-      safeGet(node, 'strokes'),
-      safeGet(node, 'strokeWeight'),
-      safeGet(node, 'strokeAlign')
-    );
+    const strokes = simplifyStrokes(node);
     if (strokes) pruned.strokes = strokes;
 
     // Corner Radius (only when > 0)
     assignCleanCornerRadius(node, pruned);
-
-    const opacity = safeGet(node, 'opacity');
-    if (typeof opacity === 'number' && opacity < 0.999) {
-      pruned.opacity = Number(opacity.toFixed(2));
-    }
 
     // Effects (Drop Shadows, Blurs)
     const effects = safeGet(node, 'effects');
@@ -629,12 +740,16 @@ async function serializeNode(node, depth = 0, parent = null, svgs = null) {
           const eff = { type: safeGet(e, 'type') };
           const rad = safeGet(e, 'radius');
           if (typeof rad === 'number' && rad > 0) eff.radius = rad;
-          const col = safeGet(e, 'color') ? formatRgba(safeGet(e, 'color')) : undefined;
+          if (safeGet(e, 'spread')) eff.spread = round3(e.spread);
+          const color = safeGet(e, 'color');
+          const col = color ? formatRgba(color, color.a) : undefined;
           if (col) eff.color = col;
           const off = safeGet(e, 'offset');
           if (off && (off.x || off.y)) eff.offset = off;
           return eff;
         });
+        const effectToken = tokenNames.get(safeGet(node, 'effectStyleId'));
+        if (effectToken) pruned.effectToken = effectToken;
       }
     }
 
@@ -646,62 +761,41 @@ async function serializeNode(node, depth = 0, parent = null, svgs = null) {
 
       // Fallback fills when TextNode has mixed character colors (figma.mixed)
       if (!pruned.fills) {
-        const rangeFills = simplifyFills(safeGetTextProp(node, 'fills', 'getRangeFills', hasChars));
+        const rangeFills = simplifyFills(
+          safeGetTextProp(node, 'fills', 'getRangeFills', hasChars),
+          safeGetTextProp(node, 'fillStyleId', 'getRangeFillStyleId', hasChars)
+        );
         if (rangeFills) pruned.fills = rangeFills;
       }
 
-      let font = safeGetTextProp(node, 'fontName', 'getRangeFontName', hasChars);
-      if (!font && hasChars && typeof node.getStyledTextSegments === 'function') {
+      const segments = hasChars ? getTextSegments(node) : [];
+      const textProp = (prop, rangeMethod) => safeGetTextProp(node, prop, rangeMethod, hasChars);
+      const typo = simplifyTextStyle({
         // Some layers answer neither of the calls above, and lost their font family.
-        try {
-          font = node.getStyledTextSegments(['fontName'])[0].fontName;
-        } catch (_) {}
-      }
-      const lineHeight = safeGetTextProp(node, 'lineHeight', 'getRangeLineHeight', hasChars);
-      const letterSpacing = safeGetTextProp(node, 'letterSpacing', 'getRangeLetterSpacing', hasChars);
-      const fontSize = safeGetTextProp(node, 'fontSize', 'getRangeFontSize', hasChars);
-      const rawWeight = safeGetTextProp(node, 'fontWeight', 'getRangeFontWeight', hasChars);
-
-      const typo = {};
-      const family = font && typeof font === 'object' ? safeGet(font, 'family') : undefined;
-      const fontStyle = font && typeof font === 'object' ? safeGet(font, 'style') : undefined;
-      if (family) typo.fontFamily = family;
-      if (fontStyle) typo.fontStyle = fontStyle;
-
-      const resolvedWeight = resolveFontWeight(rawWeight, fontStyle);
-      if (resolvedWeight) typo.fontWeight = resolvedWeight;
-
-      if (typeof fontSize === 'number') {
-        typo.fontSize = Math.round(fontSize * 100) / 100;
-      }
-      if (lineHeight && typeof lineHeight === 'object') {
-        const lhUnit = safeGet(lineHeight, 'unit');
-        const lhRawVal = safeGet(lineHeight, 'value', 0);
-        if (lhUnit === 'PIXELS' && typeof lhRawVal === 'number') {
-          const lhVal = Math.round(lhRawVal);
-          if (lhVal > 0) typo.lineHeightPx = lhVal;
-        } else if (lhUnit === 'PERCENT' && typeof lhRawVal === 'number' && typeof fontSize === 'number' && fontSize > 0) {
-          const lhVal = Math.round((fontSize * lhRawVal) / 100);
-          if (lhVal > 0) typo.lineHeightPx = lhVal;
-        }
-      }
-      if (letterSpacing && typeof letterSpacing === 'object') {
-        const lsUnit = safeGet(letterSpacing, 'unit');
-        const lsRawVal = safeGet(letterSpacing, 'value');
-        if (typeof lsRawVal === 'number' && Math.abs(lsRawVal) > 0.01) {
-          const lsPx =
-            lsUnit === 'PERCENT' && typeof fontSize === 'number' && fontSize > 0
-              ? (fontSize * lsRawVal) / 100
-              : lsRawVal;
-          if (Math.abs(lsPx) > 0.01) {
-            typo.letterSpacing = Number(lsPx.toFixed(2));
-          }
-        }
+        fontName: textProp('fontName', 'getRangeFontName') || (segments[0] && segments[0].fontName),
+        fontSize: textProp('fontSize', 'getRangeFontSize'),
+        fontWeight: textProp('fontWeight', 'getRangeFontWeight'),
+        lineHeight: textProp('lineHeight', 'getRangeLineHeight'),
+        letterSpacing: textProp('letterSpacing', 'getRangeLetterSpacing'),
+        textCase: textProp('textCase', 'getRangeTextCase'),
+        textDecoration: textProp('textDecoration', 'getRangeTextDecoration'),
+        textStyleId: textProp('textStyleId', 'getRangeTextStyleId'),
+        hyperlink: textProp('hyperlink', 'getRangeHyperlink'),
+      });
+      // Only the segments know that a word in the middle has another style.
+      if (segments.length > 1) {
+        pruned.segments = segments.map((segment) => {
+          const out = { characters: segment.characters, typography: simplifyTextStyle(segment) };
+          const segmentFills = simplifyFills(segment.fills, segment.fillStyleId);
+          if (segmentFills) out.fills = segmentFills;
+          return out;
+        });
       }
       const hAlign = safeGet(node, 'textAlignHorizontal');
       if (hAlign && hAlign !== 'LEFT') typo.textAlignHorizontal = hAlign;
       const vAlign = safeGet(node, 'textAlignVertical');
       if (vAlign && vAlign !== 'TOP') typo.textAlignVertical = vAlign;
+      if (safeGet(node, 'textTruncation') === 'ENDING') typo.maxLines = safeGet(node, 'maxLines') || 1;
 
       if (Object.keys(typo).length > 0) {
         pruned.typography = typo;
@@ -765,6 +859,9 @@ async function exportCurrentSelection() {
   let ast = null;
   const svgs = { folder: `${safeName}.svgs`, layers: [] };
   try {
+    const names = await loadTokenNames(node);
+    if (exportId !== currentExportId) return;
+    tokenNames = names;
     ast = await serializeNode(node, 0, null, svgs);
   } catch (err) {
     console.error('Failed to serialize AST:', err);

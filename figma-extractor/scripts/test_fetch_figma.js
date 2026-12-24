@@ -388,10 +388,15 @@ test('pruneFigmaNode: --shallow-instances collapses children of instances', () =
     children: [
       { id: '1', name: 'Icon Frame', type: 'FRAME', children: [] },
       { id: '2', name: 'Label', type: 'TEXT', characters: 'Click' },
+      { id: '3', name: 'Hint', type: 'TEXT', characters: 'Opens a new tab' },
+      { id: '4', name: 'Old', type: 'TEXT', characters: 'Hidden', visible: false },
     ],
   };
 
-  const shallow = pruneFigmaNode(instanceWithChildren, {}, { shallowInstances: true });
+  const page = { name: 'Page', type: 'FRAME', children: [instanceWithChildren] };
+  const [shallow] = pruneFigmaNode(page, {}, { shallowInstances: true }).children;
+  assert.deepStrictEqual(shallow.texts, ['Opens a new tab'], 'copy that no prop carries must survive');
+  assert.strictEqual(pruneFigmaNode(instanceWithChildren, {}, { shallowInstances: true }).children.length, 3, 'the selected layer stays whole');
   assert.strictEqual(shallow.type, 'INSTANCE');
   assert.deepStrictEqual(shallow.props, { label: 'Click' });
   assert.strictEqual(shallow.children, undefined);

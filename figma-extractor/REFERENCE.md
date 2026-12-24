@@ -61,11 +61,17 @@ Each node keeps only properties that differ from Figma defaults. Hidden layers a
 | `bounds` | `{ width, height }` render dimensions, plus `x`, `y` (offset inside the parent) when auto-layout does not place the layer. |
 | `layoutPositioning` | `ABSOLUTE` when the layer ignores its parent's auto-layout. |
 | `layoutMode`, `layoutWrap`, `primaryAxisAlignItems`, `counterAxisAlignItems` | Auto-layout direction and alignment. |
+| `layoutSizingHorizontal`, `layoutSizingVertical` | `FILL` or `HUG`. Absent when the size is fixed. |
+| `counterAxisSpacing` | Gap between the rows of a wrapping layout. |
 | `layoutGrow`, `layoutAlign`, `minWidth`, `maxWidth`, `minHeight`, `maxHeight` | Child sizing constraints. |
-| `padding` / `paddingToken`, `itemSpacing` / `itemSpacingToken` | Spacing values and bound tokens. |
+| `padding` / `paddingToken`, `itemSpacing` / `itemSpacingToken` | Spacing values and bound tokens. When the sides have different tokens, `paddingToken` lists the four: top, right, bottom, left. |
 | `cornerRadius` / `cornerRadiusToken`, `cornerRadii` | Uniform or per-corner radius. |
-| `fills`, `strokes`, `effects`, `opacity` | Paints (hex `color` + optional `token`), borders, shadows/blurs. |
-| `characters`, `typography` | Text content and `fontFamily`, `fontSize`, `fontWeight`, `lineHeightPx`, `letterSpacing`, `textAlignHorizontal`, `textAlignVertical`. |
+| `fills` | One entry per paint, with an optional `token`. `SOLID` has `color`, `IMAGE` has `scaleMode`, and `GRADIENT_*` has `stops` and `handles` (start, end and width points, from 0 to 1 inside the layer). |
+| `strokes` | The same paints, plus `weight` (or `weights`: top, right, bottom, left), `align` and `dashed`. |
+| `effects` / `effectToken`, `opacity` | Shadows and blurs, and the layer opacity. |
+| `characters`, `typography` | Text content and `fontFamily`, `fontSize`, `fontWeight`, `lineHeightPx`, `letterSpacing`, `textAlignHorizontal`, `textAlignVertical`, `textCase`, `textDecoration`, `maxLines`, `link`, and the text style name in `token`. |
+| `segments` | Text with mixed styles: `characters`, `typography` and `fills` of each part. |
+| `texts` | With `--shallow-instances`: the copy inside the instance that no prop carries. |
 | `svg` | Plugin exports only: file of the layer's SVG in the `.zip`, relative to the spec. |
 | `component`, `props` | Master component `name`/`variant` and normalized instance props. |
 | `children` | Child nodes. |
@@ -73,7 +79,7 @@ Each node keeps only properties that differ from Figma defaults. Hidden layers a
 
 ### Resolved design tokens
 
-When a layer is bound to Figma variables, the semantic token name is attached next to the computed fallback value:
+When a layer uses Figma variables or color, text and effect styles, the semantic token name is attached next to the computed fallback value:
 
 ```json
 {

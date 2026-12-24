@@ -60,6 +60,50 @@ test('prints borders in the shape of both extractors', () => {
   assert.match(tree(plugin)[0], /stroke 1 INSIDE #D4D4D8$/);
 });
 
+// The color of a gradient at a point, first as Figma defines it, then as CSS does.
+function figmaPosition([start, end, side], [x, y]) {
+  const [ax, ay, bx, by] = [end[0] - start[0], end[1] - start[1], side[0] - start[0], side[1] - start[1]];
+  return ((x - start[0]) * by - (y - start[1]) * bx) / (ax * by - ay * bx);
+}
+function cssPosition(css, w, h, [x, y]) {
+  const [deg, first, last] = css.match(/-?[\d.]+(?=deg|%)/g).map(Number);
+  const [dx, dy] = [Math.sin((deg * Math.PI) / 180), -Math.cos((deg * Math.PI) / 180)];
+  const along = ((x * w - w / 2) * dx + (y * h - h / 2) * dy) / (Math.abs(w * dx) + Math.abs(h * dy)) + 0.5;
+  return (along - first / 100) / ((last - first) / 100);
+}
+
+test('prints gradients as CSS that puts each color where Figma does', () => {
+  const stops = [{ position: 0, color: '#000000' }, { position: 1, color: '#FFFFFF' }];
+  const css = (type, handles, width, height, extra) =>
+    tree({ name: 'Box', type: 'FRAME', bounds: { width, height }, fills: [{ type, handles, stops, ...extra }] })[0].split('fill ')[1];
+  assert.strictEqual(css('GRADIENT_LINEAR', [[0, 0.5], [1, 0.5], [0, 1]], 300, 100), 'linear-gradient(90deg, #000000 0%, #FFFFFF 100%)');
+  const tilted = [
+    [[0, 0], [1, 1], [-0.5, 0.5], 400, 400], // corner to corner
+    [[0, 0], [1, 1], [-0.5, 0.5], 400, 100], // the same, stretched: the lines of equal color tilt with it
+    [[0.2, 0.9], [0.7, 0.1], [0.5, 1.2], 320, 180], // starts and ends inside the layer
+  ];
+  for (const [start, end, side, w, h] of tilted) {
+    const printed = css('GRADIENT_LINEAR', [start, end, side], w, h);
+    for (const point of [[0, 0], [1, 0], [0.5, 0.5], [0.25, 0.8], [1, 1]]) {
+      const [figma, web] = [figmaPosition([start, end, side], point), cssPosition(printed, w, h, point)];
+      assert.ok(Math.abs(figma - web) < 0.02, `${printed} at ${point}: Figma ${figma}, CSS ${web}`);
+    }
+  }
+  assert.strictEqual(css('GRADIENT_RADIAL', [[0.5, 0.5], [0.5, 1], [0, 0.5]], 200, 100, { token: 'glow' }), 'glow=radial-gradient(100px 50px at 100px 50px, #000000 0%, #FFFFFF 100%)');
+  assert.strictEqual(css('GRADIENT_ANGULAR', [[0.5, 0.5], [1, 0.5], [0.5, 1]], 100, 100), 'conic-gradient(from 90deg at 50px 50px, #000000 0%, #FFFFFF 100%)');
+  assert.strictEqual(css('GRADIENT_DIAMOND', [[0.5, 0.5], [1, 0.5], [0.5, 1]], 100, 100), 'GRADIENT_DIAMOND #000000 0%, #FFFFFF 100%');
+  assert.strictEqual(tree({ name: 'Old', type: 'FRAME', fills: [{ type: 'GRADIENT_LINEAR' }] })[0], 'FRAME Old | fill GRADIENT_LINEAR');
+});
+
+test('prints how a layer is sized, and the copy inside a collapsed instance', () => {
+  const sized = (type, extra) => tree({ name: 'x', type, characters: 'x', ...extra })[0];
+  assert.strictEqual(sized('FRAME', { layoutGrow: 1, layoutSizingHorizontal: 'FILL', layoutSizingVertical: 'HUG' }), 'FRAME x | w-fill | h-hug');
+  assert.strictEqual(sized('TEXT', { layoutSizingHorizontal: 'HUG', layoutSizingVertical: 'HUG' }), 'TEXT "x"');
+  assert.strictEqual(sized('FRAME', { layoutGrow: 1, layoutAlign: 'STRETCH' }), 'FRAME x | grow | stretch', 'older specs');
+  assert.strictEqual(sized('FRAME', { fills: [{ color: '#F75A68', token: 'Brand/Red ' }] }), 'FRAME x | fill Brand/Red=#F75A68');
+  assert.strictEqual(sized('INSTANCE', { texts: ['Total', 'R$ 10'] }), '<x> | texts "Total" "R$ 10"');
+});
+
 test('lists layers without auto-layout in visual order, not paint order', () => {
   const screen = {
     name: 'Home', type: 'FRAME', bounds: { width: 1440, height: 900 },

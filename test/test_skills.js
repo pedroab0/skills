@@ -198,5 +198,11 @@ for (const file of ['inspect_spec.js', 'save_svgs.js']) {
   assert.ok(script.equals(copy), `figma-node-builder and figma-to-code must ship the same ${file}`);
 }
 
+// 9. The three fetchers extract a design the same way. Only their command lines differ.
+const extraction = (skill) => fs.readFileSync(path.join(ROOT_DIR, skill, 'scripts', 'fetch_figma.js'), 'utf8').split('// CLI Argument Parsing')[0];
+for (const skill of ['figma-to-spec', 'figma-to-code']) {
+  assert.ok(extraction(skill) === extraction('figma-extractor'), `${skill} and figma-extractor must share the code of fetch_figma.js above "CLI Argument Parsing"`);
+}
+
 console.log('  ✓ CLI flags parity: 100% of executable flags are documented across reference and skill files.');
 console.log('\nResults: All agent skills conform to Anthropic Agent Skills best practices.\n');
