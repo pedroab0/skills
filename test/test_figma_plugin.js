@@ -10,6 +10,7 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const { pruneFigmaNode } = require(path.join(ROOT, 'figma-extractor', 'scripts', 'fetch_figma.js'));
+const { formatTree } = require(path.join(ROOT, 'figma-node-builder', 'scripts', 'inspect_spec.js'));
 const MIXED = Symbol('figma.mixed');
 
 async function exportWithPlugin(node) {
@@ -65,9 +66,8 @@ const layers = () => ({
   assert.strictEqual(header.children[1].typography.fontFamily, 'Roboto');
   console.log('  ✓ the font family is found when Figma only answers by text segment');
 
-  const positions = (node) => [node.bounds, ...(node.children || []).map(positions)];
-  assert.deepStrictEqual(positions(plugin), positions(rest));
-  console.log('  ✓ the plugin and the REST extractor report the same positions');
+  assert.strictEqual(formatTree(plugin), formatTree(rest));
+  console.log('  ✓ the plugin and the REST extractor produce the same tree');
   console.log('\nResults: Figma plugin tests passed.\n');
 })().catch((err) => {
   console.error(err);
