@@ -241,6 +241,9 @@ try {
   const service = (name, extra) => ({ name, path: `apps/${name}`, category: 'backend', run: 'host', port: 3000, ...extra });
   writeManifest(unsafeDir, [service('api'), service('web', { path: 'apps/api/', port: '3000' })]);
   assert.match(script(unsafeDir, 'check-manifest.mjs').stderr, /duplicate path: apps\/api\n.*duplicate port: 3000/);
+  writeManifest(unsafeDir, [service('api')]);
+  assert.match(script(unsafeDir, 'check-manifest.mjs').stderr, /api: runs on the host, so it needs 'dev'/);
+  assert.strictEqual(script(unsafeDir, 'check-manifest.mjs', ['--manifest-only']).status, 0, 'a missing start command must not stop a clone');
   for (const [content, message] of [['{', /repos\.json could not be read/], ['{}', /needs a 'repos' list/]]) {
     fs.writeFileSync(path.join(unsafeDir, 'repos.json'), content);
     const res = script(unsafeDir, 'check-manifest.mjs');
@@ -262,6 +265,9 @@ try {
   assert.ok(broken.status === 1 && broken.stdout.includes('WEB in web') && broken.stderr.includes('broken stopped with exit code 7'), broken.stdout + broken.stderr);
   const later = script(runDir, 'run.mjs', ['web', 'later']);
   assert.ok(later.status === 1 && later.stderr.includes("Not cloned yet: apps/later. Run 'make bootstrap' first.") && !later.stdout, later.stderr);
+  fs.mkdirSync(path.join(runDir, 'apps', 'later'));
+  const silent = script(runDir, 'run.mjs', ['web', 'later']);
+  assert.ok(silent.status === 1 && silent.stderr.includes('No start command: later.') && !silent.stdout, silent.stderr);
   const noDocker = script(runDir, 'run.mjs', ['api'], { PATH: '', Path: '' });
   assert.ok(noDocker.status === 1 && noDocker.stderr.includes('Could not run docker'), noDocker.stderr);
   if (process.platform !== 'win32') {
@@ -500,7 +506,7 @@ try {
     const setManifest = (d, repos, extra = {}) => { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'repos.json'), JSON.stringify({ version: 1, name: 'acme-workspace', alias: 'acme', ...extra, repos })); };
     const run = (d, ...args) => spawnSync(process.execPath, [SCRIPT_PATH, d, ...args], { encoding: 'utf8' });
     const editorJson = (d, file = 'acme.code-workspace') => JSON.parse(fs.readFileSync(path.join(d, file), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
-    const web = { name: 'web', path: 'apps/web/web', category: 'frontend', stack: 'Next.js', role: 'Shop | $& front', product: 'shop', port: 3000, run: 'host' };
+    const web = { name: 'web', path: 'apps/web/web', category: 'frontend', stack: 'Next.js', role: 'Shop | $& front', product: 'shop', port: 3000, run: 'host', dev: 'make dev' };
     const iac = { name: 'web-iac', path: 'apps/web/web-iac', category: 'iac', companionOf: 'web' };
     const api = { name: 'api', path: 'services/api/', category: 'backend', stack: 'Go', port: 4001, run: 'docker' };
     const old = { name: 'old', path: 'legacy/old', category: 'legacy' };

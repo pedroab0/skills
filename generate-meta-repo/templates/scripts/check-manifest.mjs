@@ -76,13 +76,14 @@ for (const repo of repos) {
   if (repo.companionOf && !seen.name.has(repo.companionOf)) errors.push(`${id}: companionOf '${repo.companionOf}' not found in repos.json`);
 }
 
-// The files that repeat the manifest. bootstrap.mjs skips them: an outdated README must not stop a clone.
+// The files that repeat the manifest, and what only 'make run' needs. bootstrap.mjs skips them: an outdated README must not stop a clone.
 if (!process.argv.includes("--manifest-only")) {
   const read = (file) => (existsSync(join(ROOT, file)) ? readFileSync(join(ROOT, file), "utf-8") : null);
 
   const compose = read("docker-compose.dev.yml");
   const readme = read("README.md");
-  for (const { name, run, port } of repos) {
+  for (const { name, run, port, dev } of repos) {
+    if (run === "host" && !dev) errors.push(`${name}: runs on the host, so it needs 'dev', the command that starts it`);
     // Services sit one level below "services:". Deeper, the name is only a dependency.
     if (run === "docker" && compose !== null && !/^include:/m.test(compose) && !new RegExp(`^ {1,4}["']?${name}["']?:`, "m").test(compose)) {
       errors.push(`${name}: runs in docker but is not a service in docker-compose.dev.yml`);

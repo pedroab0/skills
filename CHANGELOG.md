@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Spec origin**: Specs now store the file and node they came from. `--spec` stops with `SPEC_NAME_CONFLICT` instead of reusing a file that holds another design.
 
 ### Changed
+- **Editor file (`generate-meta-repo`)**: New `.code-workspace` files only keep generated folders out of search and file watching, now also for Python and for tools that build into `target`. Indentation, format on save, the minimap and TypeScript preferences are left to each repository.
+- **Start command (`generate-meta-repo`)**: A service with `run: "host"` now needs `dev` in `repos.json`. `pnpm dev` was assumed before. `make check-manifest` and `make run` say which service lacks it; `make bootstrap` still clones. This applies to workspaces that take the new scripts.
 - **Files written by the script (`generate-meta-repo`)**: The agent now writes only `repos.json` and Docker Compose. `copy_templates.js` writes the `Makefile`, `.gitignore`, `README.md`, `AGENTS.md`, `CLAUDE.md` and the editor file from them. Run it again after changing `repos.json` to refresh the tables and folders; text outside those blocks is never touched. On a small model, a new workspace costs about 60% less. `repos.json` has three new optional fields: `name`, `alias` and `role`.
 - **`make install` (`generate-meta-repo`)**: It now detects pnpm, npm, yarn, Bun, uv, Poetry, Go, Cargo, Composer and Bundler by lockfile, and says which repositories it skips. `make bootstrap-iac` is always available.
 - **npm package size**: The limit is now 200 kB instead of 150 kB. Each skill ships its own copy of the scripts so that it works alone.

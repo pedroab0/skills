@@ -24,13 +24,13 @@
       "path": "apps/web-portal",
       "remote": "git@github.com:acme/web-portal.git",
       "category": "frontend",
-      "stack": "Next.js",
+      "stack": "Vue",
       "role": "Customer web portal",
       "product": "checkout",
       "port": 3000,
       "run": "host",
-      "dev": "pnpm dev",
-      "checks": { "lint": "pnpm biome check .", "typecheck": "pnpm tsc --noEmit", "test": "pnpm test" }
+      "dev": "npm run dev",
+      "checks": { "lint": "npm run lint", "test": "npm test" }
     },
     {
       "name": "billing-api",
@@ -57,9 +57,9 @@
 | `name`, `path`, `category` | Required. `name` is unique, lowercase with hyphens. `path` is unique, with no spaces, such as `apps/<repo>`, `services/<repo>`, `libs/<repo>` or `legacy/<repo>`. Never change the `path` of a repository that is already there: its clones would be left behind. |
 | `category` | `frontend`, `backend`, `library`, `iac` or `legacy`. `legacy` stays out of the default `make bootstrap` and of the editor. |
 | `remote` | SSH or HTTPS URL without a user or token, or `null` for a repository that is only local. |
-| `stack`, `role` | Text for people and agents: `Next.js`, `Customer web portal`. |
+| `stack`, `role` | Text for people and agents: `Go`, `Invoicing and payments`. |
 | `run`, `port` | `"docker"` or `"host"`. Every `run` needs a unique `port`. |
-| `dev` | Command of a `host` service. The default is `pnpm dev`, so set it for npm, yarn and others. |
+| `dev` | Required for a `host` service: the command that starts it, taken from the repository. |
 | `product` | Only if the user has product lines: groups repositories for `make bootstrap-product PRODUCT=<name>`. |
 | `branch` | Used only for the first clone. The default is the remote's own. |
 | `ref` | Tag or commit. Every `make bootstrap` moves the clone to it, or reports a failure if that would discard work. |

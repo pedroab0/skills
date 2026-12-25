@@ -6,54 +6,33 @@
     // repos:end
   ],
   "settings": {
-    // ─── Editor ─────────────────────────────────────────────
-    "editor.tabSize": 2,
-    "editor.formatOnSave": true,
-    "editor.minimap.enabled": false,
-    "editor.bracketPairColorization.enabled": true,
-
-    // ─── Files and Watchers (critical in meta-repos) ────────
-    "files.eol": "\n",
-    "files.trimTrailingWhitespace": true,
-    "files.insertFinalNewline": true,
-    "files.exclude": {
-      "**/.git": true,
-      "**/node_modules": true,
-      "**/.next": true,
-      "**/.turbo": true,
-      "**/coverage": true
-    },
+    // Generated folders of every repository, kept out of file watching and search. Style settings belong to each repository.
     "files.watcherExclude": {
+      "**/.git/objects/**": true,
       "**/node_modules/**": true,
+      "**/.venv/**": true,
+      "**/__pycache__/**": true,
+      "**/target/**": true,
       "**/dist/**": true,
       "**/build/**": true,
-      "**/.next/**": true,
       "**/coverage/**": true,
-      "**/.turbo/**": true,
       "**/.cache/**": true,
-      "**/.git/objects/**": true
+      "**/.next/**": true,
+      "**/.turbo/**": true
     },
-
-    // ─── Global Search ──────────────────────────────────────
     "search.exclude": {
       "**/node_modules": true,
+      "**/.venv": true,
       "**/dist": true,
       "**/build": true,
       "**/coverage": true,
       "**/.next": true,
+      "**/*.lock": true,
       "**/pnpm-lock.yaml": true,
       "**/package-lock.json": true,
-      "**/yarn.lock": true,
-      "**/go.sum": true,
-      "**/*.min.js": true,
-      "**/*.min.css": true
+      "**/go.sum": true
     },
-    "search.useIgnoreFiles": true,
-
-    // ─── Language Server (TypeScript) ───────────────────────
-    "typescript.tsserver.maxTsServerMemory": 4096,
-    "typescript.preferences.importModuleSpecifier": "non-relative",
-    "typescript.updateImportsOnFileMove.enabled": "always"{{settings}}
+    "search.useIgnoreFiles": true{{settings}}
   },
   "extensions": {
     "recommendations": []

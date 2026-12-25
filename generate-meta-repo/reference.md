@@ -24,7 +24,7 @@ Evaluate before implementing:
 | Do services have independent deploy lifecycles and ownership? | **Yes** | Each repository preserves its own CI/CD and permissions. |
 | Do you need a reproducible development environment with a few commands? | **Yes** | The pattern eliminates onboarding friction. |
 | Dozens of existing repositories cannot be merged (history, compliance, permissions)? | **Yes** | The meta-repo organizes them without migrating Git history. |
-| Are all services TypeScript/JavaScript sharing dense code daily? | **No** | A pure monorepo with pnpm Workspaces + Turborepo/Nx is usually a better fit. |
+| Are all services TypeScript/JavaScript sharing dense code daily? | **No** | A pure monorepo is usually a better fit. |
 | Are atomic cross-repo changes (a single commit touching multiple services) frequent and non-negotiable? | **No** | Consider a monorepo; a meta-repo relies on the Expand/Contract pattern (Section 3). |
 
 ---
@@ -75,13 +75,12 @@ The root `AGENTS.md` holds the global rules. Each repository may have its own, a
 ## Verification Commands
 | Step | Command |
 | :--- | :--- |
-| lint | `pnpm biome check .` |
-| typecheck | `pnpm tsc --noEmit` |
-| test | `pnpm test` |
-| build | `pnpm build` |
+| lint | `uv run ruff check .` |
+| typecheck | `uv run mypy .` |
+| test | `uv run pytest` |
 
 ## Local Architecture
-- NestJS + Prisma. Migrations live in `prisma/migrations` (additive only).
+- FastAPI + SQLAlchemy. Migrations live in `migrations/` (additive only).
 
 ## Exceptions to Global Rules
 - `src/generated/**` is auto-generated: do not edit by hand; exempt from line limits.
@@ -89,8 +88,8 @@ The root `AGENTS.md` holds the global rules. Each repository may have its own, a
 
 In the `*.code-workspace` file:
 
-- `typescript.tsdk` makes every folder use one TypeScript version. Point it at a repository that has TypeScript installed (`libs/shared/node_modules/typescript/lib`).
-- Raise `typescript.tsserver.maxTsServerMemory` to `8192` on machines with 32 GB or more.
+- The generated settings only keep generated folders out of search and file watching. Style settings (indentation, format on save) belong to each repository.
+- Only with several TypeScript repositories: `typescript.tsdk` makes every folder use one version (`libs/shared/node_modules/typescript/lib`), and `typescript.tsserver.maxTsServerMemory` can go to `4096` or more.
 - Set a formatter per language, and `extensions.recommendations`, only for tools the repositories already use.
 - Never exclude `docs/` or `specs/` from search, and avoid broad exclusions such as `**/bin`: Go projects keep source code there.
 
@@ -126,12 +125,12 @@ The generated `Makefile` does not have these. They are ideas to build when the u
 
 **Shared Packages**
 
-- `make link-local PKG=... TARGET=...`: Links a shared package into a consumer via `yalc` or `pnpm link`.
+- `make link-local PKG=... TARGET=...`: Links a shared package into a consumer with the link command of its package manager.
 - `make unlink-local`: Removes local links and restores official package versions.
 
 **Diagnostics and Cleanup**
 
-- `make doctor`: Checks minimum tool versions (Node, Docker, Git, pnpm), RAM, registry access.
+- `make doctor`: Checks minimum tool versions (Node, Docker, Git, each package manager in use), RAM, registry access.
 - `make ports`: Checks whether manifest ports are free or in use on the host.
 - `make clean`: Removes build artifacts (`dist/`, `.next/`, `.turbo/`) without removing deps/volumes.
 - `make purge`: Deep clean: removes `node_modules`, orphan volumes, caches, unused images.

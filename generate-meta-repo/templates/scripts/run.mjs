@@ -33,6 +33,11 @@ if (missing.length > 0) {
   console.error(`Not cloned yet: ${missing.map((r) => r.path).join(", ")}. Run 'make bootstrap' first.`);
   process.exit(1);
 }
+const noCommand = hostRepos.filter((r) => !r.dev);
+if (noCommand.length > 0) {
+  console.error(`No start command: ${noCommand.map((r) => r.name).join(", ")}. Add 'dev' in repos.json, for example "dev": "make dev".`);
+  process.exit(1);
+}
 const compose = ["compose", "-f", join(ROOT, "docker-compose.dev.yml")];
 const children = [];
 
@@ -54,7 +59,7 @@ if (dockerNames.length > 0) {
 
 for (const repo of hostRepos) {
   // Command comes from the versioned manifest (trusted source), so shell: true is safe here
-  const child = spawn(repo.dev ?? "pnpm dev", { cwd: join(ROOT, repo.path), shell: true, stdio: "inherit" });
+  const child = spawn(repo.dev, { cwd: join(ROOT, repo.path), shell: true, stdio: "inherit" });
   child.on("exit", (code) => {
     if (!code) return;
     console.error(`✗ ${repo.name} stopped with exit code ${code}`);
