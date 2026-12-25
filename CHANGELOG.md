@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Spec origin**: Specs now store the file and node they came from. `--spec` stops with `SPEC_NAME_CONFLICT` instead of reusing a file that holds another design.
 
 ### Changed
+- **Requests that load `generate-meta-repo`**: Its description now mentions cloning or running several repositories from one folder.
 - **Editor file (`generate-meta-repo`)**: New `.code-workspace` files only keep generated folders out of search and file watching, now also for Python and for tools that build into `target`. Indentation, format on save, the minimap and TypeScript preferences are left to each repository.
 - **Start command (`generate-meta-repo`)**: A service with `run: "host"` now needs `dev` in `repos.json`. `pnpm dev` was assumed before. `make check-manifest` and `make run` say which service lacks it; `make bootstrap` still clones. This applies to workspaces that take the new scripts.
 - **Files written by the script (`generate-meta-repo`)**: The agent now writes only `repos.json` and Docker Compose. `copy_templates.js` writes the `Makefile`, `.gitignore`, `README.md`, `AGENTS.md`, `CLAUDE.md` and the editor file from them. Run it again after changing `repos.json` to refresh the tables and folders; text outside those blocks is never touched. On a small model, a new workspace costs about 60% less. `repos.json` has three new optional fields: `name`, `alias` and `role`.
