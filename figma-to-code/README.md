@@ -41,8 +41,8 @@ flowchart LR
 2. **Discover the project**: framework, styling, UI primitives, design tokens and icon library.
 3. **Build**, following the rules that keep the result yours:
    - Component instances become imports of your existing components, not rebuilt `<div>`s.
-   - Token names (`colors/brand/primary`) map to your CSS variables or Tailwind classes.
-   - Auto-layout becomes flexbox, and the screen still fits at 390px.
+   - Token names (`colors/brand/primary`) map to your own theme, however your project exposes it.
+   - The other screen widths follow the breakpoints, containers and units your project already uses.
    - Image layers get exact styling and a `TODO`, never an invented URL.
 4. **Validate** with the checks your project already has, without installing anything.
 

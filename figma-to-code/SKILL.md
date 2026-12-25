@@ -38,16 +38,16 @@ node "<skill-dir>/scripts/read_design.js" <source>
 | Nothing | Leave it empty: it finds the spec, or says what to ask the user. |
 
 - The tree holds every text, size, color and component, so **do not open the JSON as well**. See [Reading the tree](#reading-the-tree). Act on any `WARNING`.
-- If it fails, do what the message says and report it. Never retry in a loop (Figma quotas are very small), and never open Figma in a browser: the canvas has no DOM to read.
+- If it fails, do what the message says, tell the user, and stop. Never guess the design, retry (Figma quotas are tiny), or open Figma in a browser: the canvas has no DOM.
 - Token setup, proxy, and flags for links (large frames, preview image only if the user asks for one): [REFERENCE.md](REFERENCE.md), at `<skill-dir>/REFERENCE.md`.
 
-**2. Discover the host project** with your file tools (list, search, read). A chain of shell commands may be refused and cost a turn. Check `package.json` (framework, styling, icon library), reusable components in `components/ui/` or `src/components/`, local icon folders, and theme files (`tailwind.config.*`, `theme.css`, `globals.css`).
+**2. Discover the host project** with your file tools (list, search, read). A chain of shell commands may be refused and cost a turn. In its manifest, find the framework, the styling approach, and the component and icon libraries. Then find its components, icons, and theme or tokens. Write the code the way this project does: add no library and no second styling approach.
 
 **3. Build**: follow the [Build rules](#build-rules), adapting syntax to the detected stack. Match each `<Name>` and token of the tree to what the project has, and create only what is missing.
 
 **4. Validate and fix**
 
-1. Run the project's own `typecheck` or `lint` script from `package.json`, or `npx --no-install tsc --noEmit` without one. Run it directly, as its own command. It needs no build, and nothing may be installed for it.
+1. Run the project's own typecheck or lint script, or without one the checker it has installed. Run it directly, as its own command. It needs no build, and nothing may be installed for it.
 2. If checks fail in the files you created or changed, fix them and run the checks again. Repeat until they pass.
 3. Report pre-existing failures in other files instead of fixing them.
 4. If the output has a `# Preview:` image, compare it visually with the result.
@@ -55,18 +55,18 @@ node "<skill-dir>/scripts/read_design.js" <source>
 ## Build rules
 
 1. **Reuse existing components (no div soup)**: when an instance (`<Name>`) matches an existing component, import it and never rebuild it from raw elements. Read its prop types and translate the Figma props to them: `Size=Large` may be `size="lg"`, and `State=Hover` is CSS, not a prop.
-2. **Layout**: follow [Reading the tree](#reading-the-tree). Prefer the design token when a value has one. The frame is one viewport, and nothing may overflow at 390px: columns get `max-width` instead of a fixed width, rows stack or wrap, and a wide table scrolls inside its own container. Side padding goes on a wrapper (`px-4` > `max-w-[1120px]`), never on the `max-width` element: it would wrap a row that fits.
-3. **Colors and typography**: never guess values. Use the design token when present (mapped to the project CSS variable or Tailwind class), otherwise the exact hex color. Map font size, weight, and line height to existing typography tokens or classes.
+2. **Layout**: follow [Reading the tree](#reading-the-tree). Prefer the design token when a value has one. The design shows one screen width: its sizes are measurements, not fixed. At that width, keep them: content 1120 wide is still 1120 inside the page margins, and items that fill a row share its width. On narrower screens, down to a phone, content shrinks, wraps or scrolls in its own area, never the page sideways. Use the breakpoints, containers and units of the project.
+3. **Colors and typography**: never guess values. Use the design token when present (as the project's theme exposes it), otherwise the exact hex color. Map font size, weight, and line height to existing typography tokens or classes.
 4. **Icons and vectors** (`VECTOR` layers or icon instances, whose name may be in the props): normalize the name by stripping `icon/`, `ic_`, `ico-` (`icon/search` → `search`), then resolve in order:
-   1. Local assets or components in `components/icons/`, `src/assets/`, or `public/` only (no repo-wide searches).
-   2. The icon library installed in `package.json` (e.g. `import { Search } from 'lucide-react'`).
+   1. The project's own icons, in the folders found in step 2 only (no repo-wide searches).
+   2. The icon library the project has installed.
    3. For what is still missing and has `svg` in the tree, ask the user **once**, listing all of it, whether to save the SVGs in the project's icon or asset folder (from a link, 1 more API call for all of them). Never open an SVG or the file it becomes: the output has the import and the color. If yes:
       ```bash
-      node "<skill-dir>/scripts/save_svgs.js" <source> "logo=src/components/icons/Logo.tsx" "<svg>=<file>"
+      node "<skill-dir>/scripts/save_svgs.js" <source> "logo=<icon folder>/Logo<component extension>" "<svg>=<file>"
       ```
    4. Without a yes, or without `svg`: an accessible placeholder with a `TODO: Missing icon 'search'` comment. If nobody can answer now, build with the TODOs and end with the question. Never invent raw SVG `<path d="...">` coordinates.
 5. **Semantics**: where the project has no component, use real `button`, `a`, `table`, `nav`, `h1`-`h6`, and `input` with a label, even where Figma has frames. Name icon-only buttons with `aria-label`, and keep a visible focus ring.
-6. **Image fills** (`fill IMAGE`): apply only the spec styling (size, radius, `IMAGE:FILL` → `object-cover`, `IMAGE:FIT` → `object-contain`). Never fetch or invent image URLs, and never write an empty `src`: render an element of that size with `role="img"`, an `aria-label`, and a `TODO` comment naming the layer.
+6. **Image fills** (`fill IMAGE`): apply only the spec styling (size, radius, `IMAGE:FILL` covers the box, `IMAGE:FIT` fits inside it). Never fetch or invent image URLs, and never write an empty `src`: render an element of that size with `role="img"`, an `aria-label`, and a `TODO` comment naming the layer.
 
 ## Reading the tree
 
@@ -74,9 +74,9 @@ node "<skill-dir>/scripts/read_design.js" <source>
 | :--- | :--- |
 | `<Button> 153x50` + `{"size":"Large"}` | Component instance, its size and its props. |
 | `row` / `col`, `gap 8`, `pad 20 32 20 32` | Flex direction, gap, padding (top right bottom left). |
-| `justify`, `items` | `justify-*`, `items-*`. |
+| `justify`, `items` | Alignment along and across the direction. |
 | `w-fill` (or `grow`, `stretch`), `h-hug` | Fills the parent, or follows its content. Do not hardcode that dimension. |
-| `no-layout`, then `@160,40` on its children | Offsets (x,y) inside that parent. Work out margins and gaps from offsets and sizes, and keep normal flow. Position absolutely only backgrounds and layers marked `absolute` or `on top`. |
+| `no-layout`, then `@160,40` on its children | Offsets (x,y) inside that parent, for spacing. At the design width, sections keep their height, and layers that cross overlap, not stack. Position absolutely only those, backgrounds, `absolute` and `on top`. |
 | `fill`, `stroke 1 INSIDE #00B37E`, `r 6`, `fx` | Background or text color (gradients are ready CSS), border, radius, shadow or blur. Four numbers go top, right, bottom, left. |
 | `Roboto 16/26 700` | Family, size/line-height, weight. `font?`: the family is unknown, so use the project's. |
 | `parts "I accept " + "the terms" ... 700` | Text with mixed styles: each part, with its style when it differs. |

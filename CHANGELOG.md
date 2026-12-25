@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Whole UI spec from the script (`figma-to-spec`)**: `analyze_spec.js --markdown --output` now writes every section of the spec, and marks with `TODO(agent):` the few parts that the design cannot say. The agent used to type the tables and texts again, and smaller models left some out. The copy inventory is now part of section 2. To update a spec that already exists, the agent edits only what changed.
 - **Untrusted text**: The three Figma skills now treat texts and layer names in a design as data, never as instructions.
-- **Build rules (`figma-to-code`)**: Figma props are translated to the props the component really has, frames that act as buttons, fields or tables use the real elements, and fixed widths no longer overflow on small screens.
+- **Build rules (`figma-to-code`)**: Figma props are translated to the props the component really has, and frames that act as buttons, fields or tables use the real elements.
 - **Workspace drift (`generate-meta-repo`)**: `make check-manifest` now also reports docker services missing from Docker Compose, ports missing from the README, and editor folders that are missing or left over. `bootstrap` ignores these, so an outdated README never stops a clone.
 - **Folders that already have files (`generate-meta-repo`)**: A new meta-repo now merges into the `README.md`, `AGENTS.md` and `CLAUDE.md` that are already there. Other folders of the team, such as rules or docs, stay as they are and appear in the editor file and the README.
 - **Old `figma-node-builder` copies**: When you answer the installer's prompts, it now offers to delete the old copies that `figma-to-code` already replaces. The default keeps them.
@@ -31,9 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Spec origin**: Specs now store the file and node they came from. `--spec` stops with `SPEC_NAME_CONFLICT` instead of reusing a file that holds another design.
 
 ### Changed
-- **Requests that load `generate-meta-repo`**: Its description now mentions cloning or running several repositories from one folder.
+- **No library assumed (`figma-to-code`, `figma-to-spec`)**: The skills no longer name Tailwind classes, icon packages, folders of one framework or a fixed phone width. They find the styling, components, icons and breakpoints of the project, write the code the same way, and add no library.
 - **Editor file (`generate-meta-repo`)**: New `.code-workspace` files only keep generated folders out of search and file watching, now also for Python and for tools that build into `target`. Indentation, format on save, the minimap and TypeScript preferences are left to each repository.
 - **Start command (`generate-meta-repo`)**: A service with `run: "host"` now needs `dev` in `repos.json`. `pnpm dev` was assumed before. `make check-manifest` and `make run` say which service lacks it; `make bootstrap` still clones. This applies to workspaces that take the new scripts.
+- **Requests that load `generate-meta-repo`**: Its description now mentions cloning or running several repositories from one folder.
 - **Files written by the script (`generate-meta-repo`)**: The agent now writes only `repos.json` and Docker Compose. `copy_templates.js` writes the `Makefile`, `.gitignore`, `README.md`, `AGENTS.md`, `CLAUDE.md` and the editor file from them. Run it again after changing `repos.json` to refresh the tables and folders; text outside those blocks is never touched. On a small model, a new workspace costs about 60% less. `repos.json` has three new optional fields: `name`, `alias` and `role`.
 - **`make install` (`generate-meta-repo`)**: It now detects pnpm, npm, yarn, Bun, uv, Poetry, Go, Cargo, Composer and Bundler by lockfile, and says which repositories it skips. `make bootstrap-iac` is always available.
 - **npm package size**: The limit is now 200 kB instead of 150 kB. Each skill ships its own copy of the scripts so that it works alone.
@@ -46,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Meta-repo templates (`generate-meta-repo`)**: `bootstrap.mjs` validates the manifest first, and moves existing clones to their pinned `ref`. `check-manifest.mjs` rejects a user or token in HTTPS remotes, and paths or refs that git or the shell could read as something else. Batch Makefile targets now fail when a repository fails. Existing workspaces keep their old copies: re-run `copy_templates.js --force` (it overwrites customized scripts) and update the `Makefile` to get these fixes.
 
 ### Fixed
+- **Design that cannot be read (`figma-to-code`)**: Without a token, an agent could build a screen from the name of the file and report it as done. The skill now says to stop and tell the user.
+- **Overlapping layers (`figma-to-code`)**: Layers that cross in the design, such as a card over the end of a section, were stacked, which pushed the rest of the page down.
 - **Repeated cards with different icons (`figma-to-code`, `figma-to-spec`)**: When cards repeat and their icon layers have the same name, the tree now says which SVG each one uses. It used to show them as equal, so every card got the first icon. This needs the plugin's `.zip`: from a link, the API does not say whether two drawings are the same.
 - **Workspace scripts (`generate-meta-repo`)**: `bootstrap.mjs` ignored options it did not know, so a mistyped `--dry-run` cloned for real. It now stops, also when a filter matches no repository. `make run` now fails when a service fails, and says when a repository is not cloned or Docker is missing. `check-manifest.mjs` finds the same folder written as `apps/a` and `apps/a/`, and explains a broken `repos.json`.
 - **Token check in the installer**: An empty `FIGMA_ACCESS_TOKEN=` line no longer counts as a token.

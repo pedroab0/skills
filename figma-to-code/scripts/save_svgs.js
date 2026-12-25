@@ -134,7 +134,7 @@ function writeSvgs(items) {
     const usage = /^\.[jt]sx$/.test(ext) ? `import { ${name} }, ` : ext === '.svg' ? '' : `import ${name}, `;
     return `✔ ${file} (${usage}${size} KB, ${color ? `currentColor, was ${color}` : 'keeps its own colors'})`;
   });
-  const next = ['Import these as components, never through <img>. They pass props such as className to the <svg>. Where it says currentColor, set the text color. There is no need to open the files.'];
+  const next = ['Import these as components, never through <img>. They pass their props on to the <svg>. Where it says currentColor, set the text color. There is no need to open the files.'];
   if (ready.some((r) => path.extname(r.file) === '.svg')) {
     next.push('A .svg needs a project that imports SVGs as components. In plain HTML or Angular use <svg width height><use href="/<file>.svg#<file>" /></svg>.');
   }

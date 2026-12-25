@@ -52,7 +52,7 @@ This writes `.specs/<name>-ui.spec.md` (pass a path after `--output` if the user
 
 **3. Discover the host codebase**
 
-The script adds Section 6 only when the folder has application code. Without that section, skip this step. With it, look at `package.json`, `components/ui/`, `src/components/`, `tailwind.config.*`, `theme.css`, `globals.css` and local icon folders. Map Figma components to existing primitives, tokens to theme variables or classes, and icons to local assets or the installed icon package. What has no match is a gap. If the user wants a design-only spec, delete the section.
+The script adds Section 6 only when the folder has application code. Without that section, skip this step. With it, read the project's manifest and find where it keeps its components, icons, and theme or tokens. Map Figma components to existing primitives, tokens to theme variables or classes, and icons to local assets or the installed icon package. What has no match is a gap. If the user wants a design-only spec, delete the section.
 
 **4. Replace every `TODO(agent)`**
 
