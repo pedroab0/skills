@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **Comparison with the Figma MCP server (`figma-extractor` README)**: Rewritten from Figma's documentation, a recorded response and our own measurements. Several claims about the MCP server were wrong or never measured.
+
+---
+
 ## [2.0.0] - 2026-12-25
 
 ### Upgrading from 1.x

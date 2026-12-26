@@ -12,28 +12,38 @@ This skill serves as the **Specification Ingestion Layer** in a **Spec-Driven De
 
 ---
 
-## Why Replace Figma MCP?
+## Compared With the Figma MCP Server
 
-Standard Figma MCP (Model Context Protocol) servers are often too heavy for coding tasks. They flood your model with massive, unpruned design files and lack awareness of your design system.
+Both give an agent the design of one frame. The official MCP server answers with React and Tailwind code to adapt. This skill saves a neutral spec inside your project, and `figma-to-code` builds from it in the style your project already has.
 
-### Comparison Table
-
-| Feature | Standard Figma MCP | Figma Extractor Skill |
+| | Official Figma MCP server | Figma Extractor skill |
 | :--- | :--- | :--- |
-| **Token Usage** | Heavy. Dumps raw vector points, animation curves, and internal metadata. | Compact. Strips out that noise and keeps only layout, texts and styles. |
-| **Design System** | Returns raw values (hex color codes, exact pixel sizes). | Resolves Figma Variables into semantic tokens (primary colors, spacing scale, corner radii). |
-| **Component Reuse** | Dumps every internal layer of a component, causing the AI to recreate it as generic divs. | Collapses component layers into clean props, encouraging the AI to reuse your existing components. |
-| **Visual Previews** | Requires multiple slow round-trips to find and download images. | Single step: extracts the layout and downloads a rendered image preview at the same time. |
-| **Reliability** | Requires a persistent background daemon that can crash, hang, or disconnect. | Zero background processes. Runs on-demand as a lightweight script with zero dependencies. |
+| **What the agent reads** | React and Tailwind code by default, with icons and images as links that expire. | A spec file with layout, texts and styles, tied to no framework. |
+| **Design system** | Raw values in the code, plus a list of the styles the design uses. | The name of the variable or style next to the value, on each layer. |
+| **Components** | A React component for each Figma component. Code Connect maps them to yours, on paid plans. | Instances become a name and props, and the agent looks for a match in your project. |
+| **Preview image** | Comes in the same response. | Optional, saved next to the spec. |
+| **Quota** | Depends on plan and seat. View and Collab seats get up to 20 reads a month. | None with the plugin. One API call per design from a link, then the saved file is reused. |
+| **Setup** | Sign in to Figma's hosted server, or run the local one in the Figma desktop app. | The plugin needs no token. Links need a Figma access token. |
+
+We built the same dashboard three times each way with Claude Sonnet, and every run came out right. These are the medians for the whole task:
+
+| | Tokens | Cost |
+| :--- | :--- | :--- |
+| Official Figma MCP server | 242k | $0.205 |
+| `figma-to-code` with the plugin's file | 139k | $0.177 |
+| `figma-to-code` with a link | 126k | $0.153 |
+
+It is one screen, measured in December 2026 with a recorded response of the MCP server, so expect other numbers in your project. What the MCP server returns and its limits come from [Figma's documentation](https://developers.figma.com/docs/figma-mcp-server/).
 
 ---
 
-## When to Still Use Figma MCP
+## When to Use the Figma MCP Server
 
-A standard MCP server is only better if:
-- You need to **write** to Figma (create layers, post comments).
-- Your AI environment completely blocks command-line tools.
-- Your organization enforces interactive browser-based OAuth logins instead of access tokens.
+The MCP server is the better choice when:
+- You need to **write** to Figma (create layers, resolve comments).
+- Your components are already mapped with Code Connect.
+- Your AI environment blocks command-line tools.
+- Your organization requires signing in from the browser instead of access tokens, and you cannot use the plugin.
 
 ---
 
