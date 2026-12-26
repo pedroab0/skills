@@ -20,7 +20,7 @@ Standard Figma MCP (Model Context Protocol) servers are often too heavy for codi
 
 | Feature | Standard Figma MCP | Figma Extractor Skill |
 | :--- | :--- | :--- |
-| **Token Usage** | Very heavy (50k to 150k+ tokens). Dumps raw vector points, animation curves, and internal metadata. | Ultra-compact (2k to 8k tokens). Strips out 90% of noise, keeping only layout and styles. |
+| **Token Usage** | Heavy. Dumps raw vector points, animation curves, and internal metadata. | Compact. Strips out that noise and keeps only layout, texts and styles. |
 | **Design System** | Returns raw values (hex color codes, exact pixel sizes). | Resolves Figma Variables into semantic tokens (primary colors, spacing scale, corner radii). |
 | **Component Reuse** | Dumps every internal layer of a component, causing the AI to recreate it as generic divs. | Collapses component layers into clean props, encouraging the AI to reuse your existing components. |
 | **Visual Previews** | Requires multiple slow round-trips to find and download images. | Single step: extracts the layout and downloads a rendered image preview at the same time. |

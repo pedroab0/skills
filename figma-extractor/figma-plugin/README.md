@@ -17,7 +17,7 @@ Inspect, copy, and export compact, design-system-aware Node JSON and high-resolu
 ## Key Features
 
 * **Design-System Aware**: Resolves layout flexbox rules (`layoutMode`, `padding`, `gap`), dimensions, colors, gradients, corner radii, and component variants into clean props, with the names of the Figma variables and styles they use.
-* **Token-Optimized AST**: Strips vector paths, render masks, and matrix transforms, reducing payload size by up to 85% compared to raw Figma document trees.
+* **Token-Optimized AST**: Strips vector paths, render masks, and matrix transforms, so the file is much smaller than the raw Figma document tree.
 * **Companion Preview**: Automatically renders high-resolution PNG reference images alongside the JSON contract.
 * **Fast Local Handoff**: Runs locally inside your Figma client using the official Figma Plugin API (`figma.currentPage.selection`) with zero API credentials required.
 
