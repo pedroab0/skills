@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [2.0.0] - 2026-12-25
+
+### Upgrading from 1.x
+- Run `npx @pedroab0/skills@latest` again. It needs Node.js 22 or newer.
+- `figma-node-builder` no longer exists: use `figma-to-code`. The installer offers to delete the old copies, because agents may keep using them.
+- If you use the Figma plugin, update it in Figma: SVGs, layer positions, gradients and design tokens only come from the new version. Older exports still work.
+- Workspaces made by `generate-meta-repo` keep working with the scripts they have. To take the new ones, run `copy_templates.js --force`, which overwrites customized scripts, update the `Makefile`, and add `dev` to every service with `run: "host"`.
+- If a script of yours calls the installer, unknown flags and skill names now stop it with exit code 1. If it calls `inspect_spec.js`, the `--markdown` and `--json` reports are gone.
 
 ### Removed
 - **BREAKING: `figma-node-builder` is now part of `figma-to-code`**: One skill builds from an extracted spec (`.specs/*.json`, offline, no token) or from a Figma link. The two had the same rules and only differed in where the design came from. `--skill figma-node-builder` stops and points to `figma-to-code`, the `sdd` preset installs `figma-to-code` instead, and the installer lists old `figma-node-builder` copies, because agents may keep using them. It never deletes them without asking.
@@ -25,7 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Figma plugin**: New `.svg` button that downloads the SVG of every icon and vector. The `All (.zip)` button includes them too, and now lists what goes into the archive. The plugin needs an update in Figma for this.
 - **Layer positions**: The Figma plugin and the fetcher (all three copies) now export `bounds.x` and `bounds.y`, the offset inside the parent, for layers that auto-layout does not place, and `layoutPositioning: "ABSOLUTE"`. The plugin needs an update in Figma for this; older exports still work, with a warning.
 - **`figma-to-code --tree`**: Prints the design as a compact tree, one line per layer in visual order. The skill now uses it instead of the JSON, which is about 6 times larger.
-
 - **Design details**: The Figma plugin and the fetcher (all three copies) now export gradient stops and direction, which layers fill or hug, one border width per side, dashed borders, the gradient, outline and opacity of vectors, shadow spread, text case, decoration, truncation, links and mixed styles inside a text. The tree prints gradients as ready CSS. The plugin needs an update in Figma for this.
 - **Design tokens**: The plugin now exports the names of the Figma variables in use, as its README promised. Both sources also export the names of color, text and effect styles, which need no paid Figma plan.
 - **Spec origin**: Specs now store the file and node they came from. `--spec` stops with `SPEC_NAME_CONFLICT` instead of reusing a file that holds another design.
@@ -33,14 +39,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **No library assumed (`figma-to-code`, `figma-to-spec`)**: The skills no longer name Tailwind classes, icon packages, folders of one framework or a fixed phone width. They find the styling, components, icons and breakpoints of the project, write the code the same way, and add no library.
 - **Editor file (`generate-meta-repo`)**: New `.code-workspace` files only keep generated folders out of search and file watching, now also for Python and for tools that build into `target`. Indentation, format on save, the minimap and TypeScript preferences are left to each repository.
-- **Start command (`generate-meta-repo`)**: A service with `run: "host"` now needs `dev` in `repos.json`. `pnpm dev` was assumed before. `make check-manifest` and `make run` say which service lacks it; `make bootstrap` still clones. This applies to workspaces that take the new scripts.
+- **BREAKING: start command (`generate-meta-repo`)**: A service with `run: "host"` now needs `dev` in `repos.json`. `pnpm dev` was assumed before. `make check-manifest` and `make run` say which service lacks it; `make bootstrap` still clones. This applies to workspaces that take the new scripts.
 - **Requests that load `generate-meta-repo`**: Its description now mentions cloning or running several repositories from one folder.
 - **Files written by the script (`generate-meta-repo`)**: The agent now writes only `repos.json` and Docker Compose. `copy_templates.js` writes the `Makefile`, `.gitignore`, `README.md`, `AGENTS.md`, `CLAUDE.md` and the editor file from them. Run it again after changing `repos.json` to refresh the tables and folders; text outside those blocks is never touched. On a small model, a new workspace costs about 60% less. `repos.json` has three new optional fields: `name`, `alias` and `role`.
 - **`make install` (`generate-meta-repo`)**: It now detects pnpm, npm, yarn, Bun, uv, Poetry, Go, Cargo, Composer and Bundler by lockfile, and says which repositories it skips. `make bootstrap-iac` is always available.
 - **npm package size**: The limit is now 200 kB instead of 150 kB. Each skill ships its own copy of the scripts so that it works alone.
 - **Border format in REST specs**: `strokes` is now a list with one entry per paint, as the plugin already wrote it. Older specs still work.
-- **Spec inspector**: `inspect_spec.js` now prints that same tree, with every text, size, color and component, so the agent no longer reads the JSON as well. It replaces the terminal, `--markdown` and `--json` reports.
-- **Node.js support**: The minimum is now Node.js 22. Versions 22, 24 and 26 are tested on Linux, macOS and Windows; 16, 18 and 20 are no longer supported. New meta-repo workspaces run their CI on Node 24.
+- **BREAKING: spec inspector**: `inspect_spec.js` now prints that same tree, with every text, size, color and component, so the agent no longer reads the JSON as well. It replaces the terminal, `--markdown` and `--json` reports.
+- **BREAKING: Node.js support**: The minimum is now Node.js 22. Versions 22, 24 and 26 are tested on Linux, macOS and Windows; 16, 18 and 20 are no longer supported. New meta-repo workspaces run their CI on Node 24.
 - **Installer (`bin/cli.js`)**: Unknown flags, missing values, unknown skill names and unknown answers to a prompt now stop with exit code 1 and install nothing. `--flag=value` and presets inside lists (`--skill sdd,generate-meta-repo`) now work.
 - **UI spec scaffold (`figma-to-spec`)**: `analyze_spec.js --markdown` now carries the same compact tree `figma-to-code` reads, with positions, alignment, borders, gradients and radii that were missing. The copy inventory lists every text in visual order instead of stopping at 120, icons inside a generic `Icons` component appear by name, and any list that is cut says `+N more`. The tree has no depth limit unless `--max-depth` is given. In `--json`, `treeLines` holds that tree, `typographyScale` is keyed by style, and colors list all their `values`.
 - **Spec analyzer (`figma-to-spec`)**: `--output` no longer replaces an existing file unless `--force` is passed, and never replaces its own input.
